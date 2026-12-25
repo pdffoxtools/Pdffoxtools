@@ -1086,8 +1086,8 @@
             const dst = await PDFDocument.create();
             for (let i = 1; i <= jsDoc.numPages; i++) {
               const c = document.createElement("canvas");
-              await renderPdfPage(jsDoc, i, 1.5, c);
-              const jpg = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.9));
+              await renderPdfPage(jsDoc, i, 2.08, c);
+              const jpg = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.92));
               const img = await dst.embedJpg(new Uint8Array(await jpg.arrayBuffer()));
               const vp1 = (await jsDoc.getPage(i)).getViewport({ scale: 1 });
               const pg = dst.addPage([vp1.width, vp1.height]);
@@ -1205,7 +1205,8 @@
   }
 
   /* =====================================================================
-     7. RASTER PDF TOOLS (Compress / Grayscale / Invert / Web Optimize / Protect & Seal)
+     7. RASTER PDF TOOLS (Compress / Grayscale / Invert / Protect & Seal)
+     With high-DPI defaults, Vector-Safe lossless compress & manual sliders!
      ===================================================================== */
   function mountRasterPdf(tool, ctx) {
     const isCompress = tool.id === "compress-pdf" || tool.id === "web-optimize-pdf";
@@ -1214,27 +1215,75 @@
       <div class="form-grid">
         ${isCompress ? `
           <div class="field-group">
-            <label>Compression Level</label>
+            <label>Compression Mode</label>
             <select id="rpPreset" class="ctrl-select">
-              <option value="1.1,0.72">Light (High quality)</option>
-              <option value="0.95,0.55" selected>Balanced (Recommended)</option>
-              <option value="0.75,0.38">Strong (Smallest size)</option>
+              <option value="smart">Smart Vector-Safe (Sharpest Text, Zero Blur)</option>
+              <option value="print">Print Quality (200 DPI, 90% Quality)</option>
+              <option value="balanced" selected>High-Quality Balanced (150 DPI, 85% Quality)</option>
+              <option value="small">Compact Size (120 DPI, 72% Quality)</option>
+              <option value="custom">Custom Manual Settings (Sliders Below)</option>
             </select>
+          </div>
+          <div class="field-group">
+            <label>Color Mode</label>
+            <select id="rpColor" class="ctrl-select">
+              <option value="color" selected>Keep Original Color</option>
+              <option value="gray">Grayscale (Smaller Size)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label>Target Max Size (KB, optional)</label>
+            <input id="rpTargetKb" type="number" min="20" max="50000" placeholder="Auto (leave blank)" class="ctrl-input" />
           </div>` : ""}
         ${isSeal ? `
           <div class="field-group">
             <label>Seal Label (optional)</label>
             <input id="rpSeal" class="ctrl-input" value="PROTECTED — DO NOT EDIT" />
           </div>` : ""}
+        <div class="field-group">
+          <label>Resolution: <strong id="rpDpiVal">${isCompress ? "150" : "180"}</strong> DPI</label>
+          <input id="rpDpi" type="range" min="72" max="300" step="6" value="${isCompress ? "150" : "180"}" />
+        </div>
+        <div class="field-group">
+          <label>Image Quality: <strong id="rpQualVal">${isCompress ? "85" : "92"}</strong>%</label>
+          <input id="rpQual" type="range" min="35" max="98" step="1" value="${isCompress ? "85" : "92"}" />
+        </div>
       </div>
-      ${isSeal ? `<p class="studio-subtitle" style="margin-bottom:10px">Note: Pages are flattened into read-only images with an optional seal so text/forms cannot be edited casually in browser. For AES password encryption, use a desktop tool like Adobe/LibreOffice.</p>` : ""}
+      ${isCompress ? `<p class="studio-subtitle" style="margin-bottom:10px">Tip: Use <strong>Smart Vector-Safe</strong> for text/office PDFs (zero blur!). For scanned or photo-heavy PDFs, use <strong>High-Quality Balanced (150 DPI / 85%)</strong> or tune the sliders manually.</p>` : ""}
+      ${isSeal ? `<p class="studio-subtitle" style="margin-bottom:10px">Note: Pages are flattened into crisp read-only images (default 180 DPI / 92%) with an optional seal so text/forms cannot be edited casually in browser. For AES password encryption, use a desktop tool like Adobe/LibreOffice.</p>` : ""}
       ${livePreviewMarkup("rpPrev", "Upload a PDF above to preview page 1 here.")}
       <div class="studio-footer">
         <div class="studio-status" id="rpStatus">Select a PDF file above.</div>
-        <button type="button" class="btn-primary-green" id="rpBtn">⚙️ Process PDF</button>
+        <button type="button" class="btn-primary-green" id="rpBtn">⚙️ ${isCompress ? "Compress PDF" : "Process PDF"}</button>
       </div>
     `;
     const statusEl = ctx.body.querySelector("#rpStatus");
+    const presetEl = ctx.body.querySelector("#rpPreset");
+    const dpiEl = ctx.body.querySelector("#rpDpi");
+    const qualEl = ctx.body.querySelector("#rpQual");
+    const dpiValEl = ctx.body.querySelector("#rpDpiVal");
+    const qualValEl = ctx.body.querySelector("#rpQualVal");
+
+    function syncPresetToSliders() {
+      if (!presetEl) return;
+      const v = presetEl.value;
+      if (v === "print") { dpiEl.value = 200; qualEl.value = 90; }
+      else if (v === "balanced") { dpiEl.value = 150; qualEl.value = 85; }
+      else if (v === "small") { dpiEl.value = 120; qualEl.value = 72; }
+      dpiValEl.textContent = dpiEl.value;
+      qualValEl.textContent = qualEl.value;
+    }
+
+    if (presetEl) presetEl.addEventListener("change", syncPresetToSliders);
+    dpiEl.addEventListener("input", () => {
+      dpiValEl.textContent = dpiEl.value;
+      if (presetEl) presetEl.value = "custom";
+    });
+    qualEl.addEventListener("input", () => {
+      qualValEl.textContent = qualEl.value;
+      if (presetEl) presetEl.value = "custom";
+    });
+
     let file = null;
     wireFilePicker(tool, ctx, (files) => {
       file = files[0] || null;
@@ -1242,68 +1291,114 @@
       updatePdfLivePreview("rpPrev", ctx, file);
     });
 
+    async function renderRasterDoc(jsDoc, dpi, quality, makeGray, sealTxt, modeId) {
+      const { PDFDocument } = ensurePdfLib();
+      const outDoc = await PDFDocument.create();
+      const scale = Math.max(1, Math.min(4.2, dpi / 72));
+      for (let i = 1; i <= jsDoc.numPages; i++) {
+        setStatus(statusEl, `Processing page ${i} / ${jsDoc.numPages} (${dpi} DPI, ${Math.round(quality * 100)}%)...`);
+        const c = document.createElement("canvas");
+        await renderPdfPage(jsDoc, i, scale, c);
+        const cc = c.getContext("2d");
+
+        if (makeGray || modeId === "grayscale-pdf" || modeId === "invert-pdf-colors") {
+          const imgData = cc.getImageData(0, 0, c.width, c.height);
+          const d = imgData.data;
+          for (let p = 0; p < d.length; p += 4) {
+            if (modeId === "invert-pdf-colors") {
+              d[p] = 255 - d[p];
+              d[p + 1] = 255 - d[p + 1];
+              d[p + 2] = 255 - d[p + 2];
+            } else {
+              const g = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
+              d[p] = d[p + 1] = d[p + 2] = g;
+            }
+          }
+          cc.putImageData(imgData, 0, 0);
+        }
+
+        if (sealTxt) {
+          cc.save();
+          cc.globalAlpha = 0.22;
+          cc.fillStyle = "#b91c1c";
+          cc.font = `bold ${Math.round(c.width * 0.045)}px Arial`;
+          cc.translate(c.width / 2, c.height / 2);
+          cc.rotate(-0.45);
+          cc.textAlign = "center";
+          cc.fillText(sealTxt, 0, 0);
+          cc.restore();
+        }
+
+        const jpg = await new Promise((res) => c.toBlob(res, "image/jpeg", quality));
+        const jpgBytes = new Uint8Array(await jpg.arrayBuffer());
+        const img = await outDoc.embedJpg(jpgBytes);
+        const origPage = await jsDoc.getPage(i);
+        const vp1 = origPage.getViewport({ scale: 1 });
+        const pg = outDoc.addPage([vp1.width, vp1.height]);
+        pg.drawImage(img, { x: 0, y: 0, width: vp1.width, height: vp1.height });
+      }
+      return await outDoc.save({ useObjectStreams: true });
+    }
+
     ctx.body.querySelector("#rpBtn").addEventListener("click", async () => {
       if (!file) { setStatus(statusEl, "Select a PDF file first.", "error"); return; }
       try {
         const bytes = await readBytes(file);
-        const jsDoc = await openPdfJs(bytes);
         const { PDFDocument } = ensurePdfLib();
-        const outDoc = await PDFDocument.create();
-
-        let scale = 1.25, quality = 0.78;
-        if (isCompress) {
-          const [s, q] = ctx.body.querySelector("#rpPreset").value.split(",").map(Number);
-          scale = s; quality = q;
-        }
+        const mode = presetEl ? presetEl.value : "raster";
+        const makeGray = ctx.body.querySelector("#rpColor")?.value === "gray";
         const sealTxt = isSeal ? ctx.body.querySelector("#rpSeal").value.trim() : "";
+        let dpi = Number(dpiEl.value) || (isCompress ? 150 : 180);
+        let quality = Math.max(0.35, Math.min(0.98, (Number(qualEl.value) || 85) / 100));
+        const targetKb = Number(ctx.body.querySelector("#rpTargetKb")?.value) || 0;
 
-        for (let i = 1; i <= jsDoc.numPages; i++) {
-          setStatus(statusEl, `Processing page ${i} / ${jsDoc.numPages}...`);
-          const c = document.createElement("canvas");
-          await renderPdfPage(jsDoc, i, scale, c);
-          const cc = c.getContext("2d");
-
-          if (tool.id === "grayscale-pdf" || tool.id === "invert-pdf-colors") {
-            const imgData = cc.getImageData(0, 0, c.width, c.height);
-            const d = imgData.data;
-            for (let p = 0; p < d.length; p += 4) {
-              if (tool.id === "grayscale-pdf") {
-                const g = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
-                d[p] = d[p + 1] = d[p + 2] = g;
-              } else {
-                d[p] = 255 - d[p];
-                d[p + 1] = 255 - d[p + 1];
-                d[p + 2] = 255 - d[p + 2];
-              }
-            }
-            cc.putImageData(imgData, 0, 0);
-          }
-
-          if (sealTxt) {
-            cc.save();
-            cc.globalAlpha = 0.22;
-            cc.fillStyle = "#b91c1c";
-            cc.font = `bold ${Math.round(c.width * 0.045)}px Arial`;
-            cc.translate(c.width / 2, c.height / 2);
-            cc.rotate(-0.45);
-            cc.textAlign = "center";
-            cc.fillText(sealTxt, 0, 0);
-            cc.restore();
-          }
-
-          const jpg = await new Promise((res) => c.toBlob(res, "image/jpeg", quality));
-          const jpgBytes = new Uint8Array(await jpg.arrayBuffer());
-          const img = await outDoc.embedJpg(jpgBytes);
-          const origPage = await jsDoc.getPage(i);
-          const vp1 = origPage.getViewport({ scale: 1 });
-          const pg = outDoc.addPage([vp1.width, vp1.height]);
-          pg.drawImage(img, { x: 0, y: 0, width: vp1.width, height: vp1.height });
+        let out;
+        if (isCompress && mode === "smart" && !makeGray && !targetKb) {
+          setStatus(statusEl, "Optimizing PDF losslessly (keeping vector text 100% sharp)...");
+          const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+          const clean = await PDFDocument.create();
+          const copied = await clean.copyPages(src, src.getPageIndices());
+          copied.forEach((p) => clean.addPage(p));
+          out = await clean.save({ useObjectStreams: true });
+          const delta = Math.round((1 - out.length / bytes.length) * 100);
+          const pick = out.length <= bytes.length ? out : bytes;
+          downloadBytes(pick, `${baseName(file.name)}-${tool.id}.pdf`);
+          setStatus(statusEl, out.length < bytes.length
+            ? `Vector-safe optimized! ${fmtSize(bytes.length)} → ${fmtSize(out.length)} (${delta}% smaller, 100% original sharpness).`
+            : `Already well-optimized! Kept crisp original (${fmtSize(bytes.length)}). Try High-Quality Balanced or Grayscale for scanned PDFs.`, "success");
+          return;
         }
 
-        const out = await outDoc.save();
+        const jsDoc = await openPdfJs(bytes);
+        if (isCompress && targetKb > 0) {
+          const targetBytes = targetKb * 1024;
+          const tries = [
+            { d: dpi, q: quality },
+            { d: Math.min(dpi, 150), q: 0.78 },
+            { d: Math.min(dpi, 125), q: 0.65 },
+            { d: Math.min(dpi, 100), q: 0.52 },
+            { d: 88, q: 0.42 }
+          ];
+          for (let t = 0; t < tries.length; t++) {
+            dpi = tries[t].d;
+            quality = tries[t].q;
+            out = await renderRasterDoc(jsDoc, dpi, quality, makeGray, sealTxt, tool.id);
+            if (out.length <= targetBytes) break;
+          }
+        } else {
+          out = await renderRasterDoc(jsDoc, dpi, quality, makeGray, sealTxt, tool.id);
+        }
+
+        // Prevent compress-pdf from silently outputting a bloated file larger than original
+        if (isCompress && !makeGray && !targetKb && out.length > bytes.length) {
+          downloadBytes(bytes, `${baseName(file.name)}-original-sharp.pdf`);
+          setStatus(statusEl, `Notice: Re-encoding at ${dpi} DPI/${Math.round(quality * 100)}% made it larger (${fmtSize(out.length)} vs ${fmtSize(bytes.length)}). Returned crisp original instead! Use Smart Vector-Safe or lower DPI/Quality slightly.`, "success");
+          return;
+        }
+
         downloadBytes(out, `${baseName(file.name)}-${tool.id}.pdf`);
         const delta = Math.round((1 - out.length / bytes.length) * 100);
-        setStatus(statusEl, `Done! ${fmtSize(bytes.length)} → ${fmtSize(out.length)} (${delta >= 0 ? delta + "% smaller" : Math.abs(delta) + "% larger"}).`, "success");
+        setStatus(statusEl, `Done (${dpi} DPI, ${Math.round(quality * 100)}%)! ${fmtSize(bytes.length)} → ${fmtSize(out.length)} (${delta >= 0 ? delta + "% smaller" : Math.abs(delta) + "% larger"}).`, "success");
       } catch (err) {
         setStatus(statusEl, err.message, "error");
       }
@@ -1547,6 +1642,16 @@
           <canvas id="rdOvC" class="overlay-canvas"></canvas>
         </div>
       </div>
+      <div class="form-grid" style="margin-bottom:8px">
+        <div class="field-group">
+          <label>Export Resolution: <strong id="rdDpiVal">180</strong> DPI</label>
+          <input id="rdDpi" type="range" min="120" max="300" step="10" value="180" />
+        </div>
+        <div class="field-group">
+          <label>Image Quality: <strong id="rdQualVal">92</strong>%</label>
+          <input id="rdQual" type="range" min="60" max="98" step="1" value="92" />
+        </div>
+      </div>
       <div class="studio-footer">
         <div class="studio-status" id="rdStatus"></div>
         <button type="button" class="btn-primary-green" id="rdSave">⚙️ Apply Redactions</button>
@@ -1556,6 +1661,10 @@
     const ovC = ctx.body.querySelector("#rdOvC");
     const ovCtx = ovC.getContext("2d");
     const statusEl = ctx.body.querySelector("#rdStatus");
+    const rdDpi = ctx.body.querySelector("#rdDpi");
+    const rdQual = ctx.body.querySelector("#rdQual");
+    rdDpi.addEventListener("input", () => (ctx.body.querySelector("#rdDpiVal").textContent = rdDpi.value));
+    rdQual.addEventListener("input", () => (ctx.body.querySelector("#rdQualVal").textContent = rdQual.value));
     let file = null, jsDoc = null, pageNum = 1, total = 1, boxes = {}, active = null;
 
     function draw() {
@@ -1631,22 +1740,26 @@
       try {
         const { PDFDocument } = ensurePdfLib();
         const outDoc = await PDFDocument.create();
+        const rdScale = Math.max(1.5, Math.min(4.2, (Number(rdDpi.value) || 180) / 72));
+        const rdQ = Math.max(0.6, Math.min(0.98, (Number(rdQual.value) || 92) / 100));
         for (let i = 1; i <= total; i++) {
-          setStatus(statusEl, `Flattening page ${i} / ${total}...`);
+          setStatus(statusEl, `Flattening page ${i} / ${total} (${rdDpi.value} DPI)...`);
           const c = document.createElement("canvas");
-          await renderPdfPage(jsDoc, i, 1.3, c);
+          await renderPdfPage(jsDoc, i, rdScale, c);
           const cc = c.getContext("2d");
           cc.fillStyle = "#000000";
-          (boxes[i] || []).forEach((b) => cc.fillRect(b.x, b.y, b.w, b.h));
-          const jpg = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.85));
+          const sx = c.width / pdfC.width;
+          const sy = c.height / pdfC.height;
+          (boxes[i] || []).forEach((b) => cc.fillRect(b.x * sx, b.y * sy, b.w * sx, b.h * sy));
+          const jpg = await new Promise((res) => c.toBlob(res, "image/jpeg", rdQ));
           const img = await outDoc.embedJpg(new Uint8Array(await jpg.arrayBuffer()));
           const vp1 = (await jsDoc.getPage(i)).getViewport({ scale: 1 });
           const pg = outDoc.addPage([vp1.width, vp1.height]);
           pg.drawImage(img, { x: 0, y: 0, width: vp1.width, height: vp1.height });
         }
-        const out = await outDoc.save();
+        const out = await outDoc.save({ useObjectStreams: true });
         downloadBytes(out, `${baseName(file.name)}-redacted.pdf`);
-        setStatus(statusEl, `Permanently redacted PDF saved (${fmtSize(out.length)})!`, "success");
+        setStatus(statusEl, `Permanently redacted PDF saved at ${rdDpi.value} DPI (${fmtSize(out.length)})!`, "success");
       } catch (err) {
         setStatus(statusEl, err.message, "error");
       }
@@ -2209,6 +2322,8 @@
       <div class="form-grid">
         <div class="field-group"><label>Page Size</label><select id="i2pSize" class="ctrl-select"><option value="A4">A4</option><option value="Letter">Letter</option><option value="fit">Fit to Image</option></select></div>
         <div class="field-group"><label>Margin (pt)</label><input id="i2pMargin" type="number" min="0" max="72" value="18" class="ctrl-input" /></div>
+        <div class="field-group"><label>Output Quality Mode</label><select id="i2pMode" class="ctrl-select"><option value="jpg" selected>High-Quality JPG (Balanced Size)</option><option value="png">Lossless PNG (Sharpest Quality)</option></select></div>
+        <div class="field-group"><label>JPG Quality: <strong id="i2pQVal">92</strong>%</label><input id="i2pQ" type="range" min="50" max="98" step="1" value="92" /></div>
         ${isScan ? `<div class="field-group"><label>Scan Filter</label><select id="i2pFilter" class="ctrl-select"><option value="bw">Clean B&amp;W Document</option><option value="contrast">High Contrast Color</option><option value="none">Original Photo</option></select></div>` : ""}
       </div>
       <div class="live-preview-box">
@@ -2223,6 +2338,8 @@
     `;
     const statusEl = ctx.body.querySelector("#i2pStatus");
     const i2pEmpty = ctx.body.querySelector("#i2pEmpty");
+    const i2pQEl = ctx.body.querySelector("#i2pQ");
+    if (i2pQEl) i2pQEl.addEventListener("input", () => (ctx.body.querySelector("#i2pQVal").textContent = i2pQEl.value));
     const i2pGrid = ctx.body.querySelector("#i2pGrid");
     let previewUrls = [];
     const picker = wireFilePicker(tool, ctx, (files) => {
@@ -2270,8 +2387,16 @@
           if (filter === "bw") cc.filter = "grayscale(1) contrast(1.45) brightness(1.08)";
           else if (filter === "contrast") cc.filter = "contrast(1.28) brightness(1.05)";
           cc.drawImage(im, 0, 0);
-          const jpg = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.9));
-          const emb = await doc.embedJpg(new Uint8Array(await jpg.arrayBuffer()));
+          const modeOut = ctx.body.querySelector("#i2pMode")?.value || "jpg";
+          const qVal = Math.max(0.5, Math.min(0.98, (Number(ctx.body.querySelector("#i2pQ")?.value) || 92) / 100));
+          let emb;
+          if (modeOut === "png") {
+            const png = await new Promise((res) => c.toBlob(res, "image/png"));
+            emb = await doc.embedPng(new Uint8Array(await png.arrayBuffer()));
+          } else {
+            const jpg = await new Promise((res) => c.toBlob(res, "image/jpeg", qVal));
+            emb = await doc.embedJpg(new Uint8Array(await jpg.arrayBuffer()));
+          }
 
           if (sizeOpt === "fit") {
             const pg = doc.addPage([c.width, c.height]);
@@ -2302,8 +2427,9 @@
     const isPng = tool.id === "pdf-to-png" || tool.id === "pdf-snapshot";
     ctx.body.innerHTML = `
       <div class="form-grid">
-        <div class="field-group"><label>Output Format</label><select id="p2iFmt" class="ctrl-select"><option value="image/jpeg" ${!isPng ? "selected" : ""}>JPG</option><option value="image/png" ${isPng ? "selected" : ""}>PNG</option></select></div>
-        <div class="field-group"><label>Resolution Scale</label><select id="p2iScale" class="ctrl-select"><option value="1.5">Standard (1.5x)</option><option value="2" selected>High (2x)</option><option value="2.8">Ultra (2.8x)</option></select></div>
+        <div class="field-group"><label>Output Format</label><select id="p2iFmt" class="ctrl-select"><option value="image/jpeg" ${!isPng ? "selected" : ""}>JPG</option><option value="image/png" ${isPng ? "selected" : ""}>PNG (Lossless)</option></select></div>
+        <div class="field-group"><label>Resolution Scale</label><select id="p2iScale" class="ctrl-select"><option value="1.5">Standard (1.5x / ~108 DPI)</option><option value="2" selected>High (2x / ~144 DPI)</option><option value="3">Print Sharp (3x / ~216 DPI)</option><option value="4">Ultra Studio (4x / ~288 DPI)</option></select></div>
+        <div class="field-group"><label>JPG Quality: <strong id="p2iQVal">92</strong>%</label><input id="p2iQ" type="range" min="50" max="98" step="1" value="92" /></div>
       </div>
       <div class="canvas-stage" id="p2iStage"><div class="canvas-empty-msg">Choose a PDF to render images.</div></div>
       <div class="studio-footer">
@@ -2332,7 +2458,8 @@
           setStatus(statusEl, `Rendering page ${i} / ${jsDoc.numPages}...`);
           const c = document.createElement("canvas");
           await renderPdfPage(jsDoc, i, sc, c);
-          const blob = await new Promise((res) => c.toBlob(res, mime, 0.92));
+          const p2iQ = Math.max(0.5, Math.min(0.98, (Number(ctx.body.querySelector("#p2iQ")?.value) || 92) / 100));
+          const blob = await new Promise((res) => c.toBlob(res, mime, p2iQ));
           const url = URL.createObjectURL(blob);
           p2iUrls.push(url);
           const fname = `${baseName(file.name)}-page-${i}.${ext}`;
@@ -2353,6 +2480,11 @@
     wireFilePicker(tool, ctx, (files) => { file = files[0] || null; run(); });
     ctx.body.querySelector("#p2iFmt").addEventListener("change", run);
     ctx.body.querySelector("#p2iScale").addEventListener("change", run);
+    const p2iQEl = ctx.body.querySelector("#p2iQ");
+    if (p2iQEl) {
+      p2iQEl.addEventListener("input", () => (ctx.body.querySelector("#p2iQVal").textContent = p2iQEl.value));
+      p2iQEl.addEventListener("change", run);
+    }
     ctx.body.querySelector("#p2iZipBtn").addEventListener("click", async () => {
       if (!rendered.length) { setStatus(statusEl, "Upload a PDF first.", "error"); return; }
       if (!window.JSZip) { setStatus(statusEl, "ZIP library is still loading. Please retry.", "error"); return; }
@@ -2606,8 +2738,11 @@
 
     if (tool.id === "unlock-pdf") {
       ctx.body.innerHTML = `
-        <div class="form-grid"><div class="field-group"><label>PDF Password</label><input id="ulPwd" type="password" class="ctrl-input" placeholder="Enter current password" /></div></div>
-        <p class="studio-subtitle" style="margin-bottom:10px">Note: Unlocking in the browser renders pages cleanly into a new unlocked image-based PDF using your known password.</p>
+        <div class="form-grid">
+          <div class="field-group"><label>PDF Password</label><input id="ulPwd" type="password" class="ctrl-input" placeholder="Enter current password" /></div>
+          <div class="field-group"><label>Output Sharpness (DPI)</label><select id="ulDpi" class="ctrl-select"><option value="150">150 DPI (Balanced)</option><option value="200" selected>200 DPI (Sharp Print)</option><option value="300">300 DPI (Ultra Sharp)</option></select></div>
+        </div>
+        <p class="studio-subtitle" style="margin-bottom:10px">Note: Unlocking in the browser renders pages cleanly into a new unlocked PDF using your known password.</p>
         <div class="studio-footer"><div class="studio-status" id="ulStatus">Upload a password-protected PDF and enter its known password.</div><button type="button" class="btn-primary-green" id="ulBtn">🔓 Unlock &amp; Create Copy</button></div>`;
       let file = null;
       const statusEl = ctx.body.querySelector("#ulStatus");
@@ -2618,18 +2753,20 @@
           const jsDoc = await openPdfJs(await readBytes(file), ctx.body.querySelector("#ulPwd").value);
           const { PDFDocument } = ensurePdfLib();
           const outDoc = await PDFDocument.create();
+          const ulDpi = Number(ctx.body.querySelector("#ulDpi")?.value) || 200;
+          const ulScale = ulDpi / 72;
           for (let i = 1; i <= jsDoc.numPages; i++) {
-            setStatus(statusEl, `Unlocking page ${i} / ${jsDoc.numPages}...`);
+            setStatus(statusEl, `Unlocking page ${i} / ${jsDoc.numPages} (${ulDpi} DPI)...`);
             const c = document.createElement("canvas");
-            await renderPdfPage(jsDoc, i, 1.5, c);
-            const jpg = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.9));
+            await renderPdfPage(jsDoc, i, ulScale, c);
+            const jpg = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.92));
             const img = await outDoc.embedJpg(new Uint8Array(await jpg.arrayBuffer()));
             const vp1 = (await jsDoc.getPage(i)).getViewport({ scale: 1 });
             const pg = outDoc.addPage([vp1.width, vp1.height]);
             pg.drawImage(img, { x: 0, y: 0, width: vp1.width, height: vp1.height });
           }
-          downloadBytes(await outDoc.save(), `${baseName(file.name)}-unlocked.pdf`);
-          setStatus(statusEl, "Unlocked PDF copy saved!", "success");
+          downloadBytes(await outDoc.save({ useObjectStreams: true }), `${baseName(file.name)}-unlocked.pdf`);
+          setStatus(statusEl, `Unlocked PDF copy saved (${ulDpi} DPI)!`, "success");
         } catch (err) {
           setStatus(statusEl, "Incorrect password or unable to open PDF.", "error");
         }
@@ -2704,11 +2841,11 @@
   function mountImageTool(tool, ctx) {
     let controls = "";
     if (tool.id === "compress-image-kb") {
-      controls = `<div class="form-grid"><div class="field-group"><label>Target Size (KB)</label><input id="imKB" type="number" min="5" max="5000" value="50" class="ctrl-input" /></div><div class="field-group"><label>Max Width (px, optional)</label><input id="imMaxW" type="number" min="100" max="4000" placeholder="Auto" class="ctrl-input" /></div></div>`;
+      controls = `<div class="form-grid"><div class="field-group"><label>Target Size (KB)</label><input id="imKB" type="number" min="5" max="5000" value="50" class="ctrl-input" /></div><div class="field-group"><label>Format</label><select id="imKbFmt" class="ctrl-select"><option value="image/jpeg" selected>JPG (Universal)</option><option value="image/webp">WebP (Sharper at same KB)</option></select></div><div class="field-group"><label>Max Width (px, optional)</label><input id="imMaxW" type="number" min="100" max="4000" placeholder="Keep Original" class="ctrl-input" /></div><div class="field-group"><label>Min Quality Floor: <strong id="imMinQVal">40</strong>%</label><input id="imMinQ" type="range" min="10" max="85" step="5" value="40" /></div></div>`;
     } else if (tool.id === "image-resizer") {
-      controls = `<div class="form-grid"><div class="field-group"><label>Width (px)</label><input id="imW" type="number" class="ctrl-input" value="800" /></div><div class="field-group"><label>Height (px)</label><input id="imH" type="number" class="ctrl-input" value="600" /></div><div class="field-group"><label>Format</label><select id="imFmt" class="ctrl-select"><option value="image/jpeg">JPG</option><option value="image/png">PNG</option><option value="image/webp">WebP</option></select></div><div class="field-group" style="justify-content:flex-end"><label class="ctrl-label"><input type="checkbox" id="imLock" checked /> Lock Aspect Ratio</label></div></div>`;
+      controls = `<div class="form-grid"><div class="field-group"><label>Width (px)</label><input id="imW" type="number" class="ctrl-input" value="800" /></div><div class="field-group"><label>Height (px)</label><input id="imH" type="number" class="ctrl-input" value="600" /></div><div class="field-group"><label>Format</label><select id="imFmt" class="ctrl-select"><option value="image/jpeg">JPG</option><option value="image/png">PNG (Lossless)</option><option value="image/webp">WebP</option></select></div><div class="field-group"><label>Quality: <strong id="imResQVal">92</strong>%</label><input id="imResQ" type="range" min="40" max="98" step="1" value="92" /></div><div class="field-group" style="justify-content:flex-end"><label class="ctrl-label"><input type="checkbox" id="imLock" checked /> Lock Aspect Ratio</label></div></div>`;
     } else if (tool.id === "image-to-webp" || tool.id === "png-to-jpg") {
-      controls = `<div class="form-grid"><div class="field-group"><label>Quality (0.1 - 1.0)</label><input id="imQ" type="number" step="0.05" min="0.1" max="1" value="0.88" class="ctrl-input" /></div>${tool.id === "png-to-jpg" ? `<div class="field-group"><label>Background Color</label><input id="imBg" type="color" value="#ffffff" class="ctrl-color" style="width:100%;height:34px" /></div>` : ""}</div>`;
+      controls = `<div class="form-grid"><div class="field-group"><label>Quality (0.1 - 1.0)</label><input id="imQ" type="number" step="0.02" min="0.1" max="1" value="0.92" class="ctrl-input" /></div>${tool.id === "png-to-jpg" ? `<div class="field-group"><label>Background Color</label><input id="imBg" type="color" value="#ffffff" class="ctrl-color" style="width:100%;height:34px" /></div>` : ""}</div>`;
     } else {
       controls = `<div class="studio-toolbar"><button type="button" class="tool-btn" id="imRotL">↺ Rotate Left</button><button type="button" class="tool-btn" id="imRotR">↻ Rotate Right</button><button type="button" class="tool-btn" id="imFlipH">⇄ Flip Horizontal</button><button type="button" class="tool-btn" id="imFlipV">⇅ Flip Vertical</button></div><div class="form-grid" style="margin-top:8px"><div class="field-group"><label>Output Format</label><select id="imOutFmt" class="ctrl-select"><option value="image/png">PNG (keeps transparency)</option><option value="image/jpeg">JPG</option><option value="image/webp">WebP</option></select></div></div>`;
     }
@@ -2762,6 +2899,10 @@
 
     const bgInp = ctx.body.querySelector("#imBg");
     if (bgInp) bgInp.addEventListener("input", drawPreview);
+    const minQInp = ctx.body.querySelector("#imMinQ");
+    if (minQInp) minQInp.addEventListener("input", () => (ctx.body.querySelector("#imMinQVal").textContent = minQInp.value));
+    const resQInp = ctx.body.querySelector("#imResQ");
+    if (resQInp) resQInp.addEventListener("input", () => (ctx.body.querySelector("#imResQVal").textContent = resQInp.value));
     const wInp = ctx.body.querySelector("#imW");
     const hInp = ctx.body.querySelector("#imH");
     const lockInp = ctx.body.querySelector("#imLock");
@@ -2792,40 +2933,47 @@
       if (!img) { setStatus(statusEl, "Upload an image first.", "error"); return; }
       if (tool.id === "compress-image-kb") {
         const targetBytes = Math.max(5, Number(ctx.body.querySelector("#imKB").value) || 50) * 1024;
+        const fmt = ctx.body.querySelector("#imKbFmt")?.value || "image/jpeg";
+        const ext = fmt === "image/webp" ? "webp" : "jpg";
         const maxW = Number(ctx.body.querySelector("#imMaxW").value) || 0;
+        const minFloor = Math.max(0.1, Math.min(0.85, (Number(ctx.body.querySelector("#imMinQ")?.value) || 40) / 100));
         let scale = maxW && img.naturalWidth > maxW ? maxW / img.naturalWidth : 1;
-        let bestBlob = null;
-        for (let attempt = 0; attempt < 4; attempt++) {
+        let bestBlob = null, bestQ = minFloor, finalW = img.naturalWidth, finalH = img.naturalHeight;
+        for (let attempt = 0; attempt < 6; attempt++) {
           const tc = document.createElement("canvas");
           tc.width = Math.max(32, Math.round(img.naturalWidth * scale));
           tc.height = Math.max(32, Math.round(img.naturalHeight * scale));
           const tctx = tc.getContext("2d");
           tctx.fillStyle = "#ffffff";
           tctx.fillRect(0, 0, tc.width, tc.height);
+          tctx.imageSmoothingQuality = "high";
           tctx.drawImage(img, 0, 0, tc.width, tc.height);
-          let lo = 0.08, hi = 0.96;
-          for (let i = 0; i < 8; i++) {
+          let lo = attempt >= 4 ? 0.1 : minFloor, hi = 0.96;
+          for (let i = 0; i < 10; i++) {
             const mid = (lo + hi) / 2;
-            const b = await new Promise((r) => tc.toBlob(r, "image/jpeg", mid));
-            if (b.size <= targetBytes) { bestBlob = b; lo = mid; } else hi = mid;
+            const b = await new Promise((r) => tc.toBlob(r, fmt, mid));
+            if (b.size <= targetBytes) { bestBlob = b; bestQ = mid; finalW = tc.width; finalH = tc.height; lo = mid; } else hi = mid;
           }
           if (bestBlob) break;
-          scale *= 0.72;
+          scale *= 0.78;
         }
-        if (!bestBlob) bestBlob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.1));
-        downloadBlob(bestBlob, `${baseName(file.name)}-${Math.round(bestBlob.size / 1024)}kb.jpg`);
-        setStatus(statusEl, `Saved! ${fmtSize(file.size)} → ${fmtSize(bestBlob.size)}`, "success");
+        if (!bestBlob) bestBlob = await new Promise((r) => canvas.toBlob(r, fmt, 0.25));
+        downloadBlob(bestBlob, `${baseName(file.name)}-${Math.round(bestBlob.size / 1024)}kb.${ext}`);
+        setStatus(statusEl, `Saved! ${fmtSize(file.size)} → ${fmtSize(bestBlob.size)} (${finalW}×${finalH} px, ~${Math.round(bestQ * 100)}% quality)`, "success");
       } else if (tool.id === "image-resizer") {
         const nw = Math.max(10, Number(ctx.body.querySelector("#imW").value) || img.naturalWidth);
         const nh = Math.max(10, Number(ctx.body.querySelector("#imH").value) || img.naturalHeight);
         const fmt = ctx.body.querySelector("#imFmt").value;
         const ext = fmt === "image/png" ? "png" : fmt === "image/webp" ? "webp" : "jpg";
+        const q = Math.max(0.4, Math.min(0.98, (Number(ctx.body.querySelector("#imResQ")?.value) || 92) / 100));
         const tc = document.createElement("canvas");
         tc.width = nw; tc.height = nh;
-        tc.getContext("2d").drawImage(img, 0, 0, nw, nh);
-        const b = await new Promise((r) => tc.toBlob(r, fmt, 0.92));
+        const tctx = tc.getContext("2d");
+        tctx.imageSmoothingQuality = "high";
+        tctx.drawImage(img, 0, 0, nw, nh);
+        const b = await new Promise((r) => tc.toBlob(r, fmt, q));
         downloadBlob(b, `${baseName(file.name)}-${nw}x${nh}.${ext}`);
-        setStatus(statusEl, `Resized to ${nw}×${nh} (${fmtSize(b.size)})!`, "success");
+        setStatus(statusEl, `Resized to ${nw}×${nh} (${fmtSize(b.size)}, ${fmt === "image/png" ? "lossless" : Math.round(q * 100) + "%"})!`, "success");
       } else {
         drawPreview();
         const fmt = tool.id === "image-to-webp"
@@ -3824,7 +3972,7 @@
           const op = Math.max(0.05, Math.min(1, Number(ctx.body.querySelector("#ovOp")?.value) || 0.85));
           const ovJs = await openPdfJs(await readBytes(files[1]));
           const ovC = document.createElement("canvas");
-          await renderPdfPage(ovJs, 1, 1.5, ovC);
+          await renderPdfPage(ovJs, 1, 2.5, ovC);
           const ovCtx = ovC.getContext("2d");
           const idata = ovCtx.getImageData(0, 0, ovC.width, ovC.height);
           const d = idata.data;

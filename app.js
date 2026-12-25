@@ -497,6 +497,11 @@
     return tool.name;
   }
 
+  function toolDisplayDesc(tool) {
+    if (typeof window.pdffoxToolDesc === "function") return window.pdffoxToolDesc(tool, state.lang);
+    return tool.desc;
+  }
+
   function renderToolCard(tool) {
     const isFav = state.favorites.includes(tool.id);
     const label = escapeHtml(toolDisplayName(tool));
@@ -716,7 +721,7 @@
             <img src="${escapeHtml(tool.icon)}" alt="${escapeHtml(dispName)}" width="70" height="70" decoding="async" />
           </div>
           <h1>${escapeHtml(dispName)}</h1>
-          <p class="tool-hero-desc">${escapeHtml(tool.desc)}</p>
+          <p class="tool-hero-desc">${escapeHtml(toolDisplayDesc(tool))}</p>
           <div class="trust-row">
             <span>${escapeHtml(t("free"))}</span>
             <span>${escapeHtml(t("online"))}</span>
@@ -759,7 +764,7 @@
                 </div>
                 <div>
                   <div class="studio-title">${escapeHtml(dispName)} — ${escapeHtml(t("studioSuffix"))}</div>
-                  <div class="studio-subtitle">${escapeHtml(tool.studioSubtitle || tool.desc)}</div>
+                  <div class="studio-subtitle">${escapeHtml(tool.studioSubtitle || toolDisplayDesc(tool))}</div>
                 </div>
               </div>
               <button type="button" class="studio-brand-pill" data-go-home title="Back to PDFFoxTools Home">PDFFoxTools</button>
@@ -787,7 +792,7 @@
           </div>
           <div class="info-tab-pane" data-info-pane="manual">
             <div class="faq-q">${escapeHtml(howQ)}</div>
-            <div class="faq-a">${escapeHtml(tool.desc)}</div>
+            <div class="faq-a">${escapeHtml(toolDisplayDesc(tool))}</div>
             <ol class="manual-steps">
               <li>${escapeHtml(t("manualStep1"))}</li>
               <li>${escapeHtml(t("manualStep2"))}</li>
@@ -818,8 +823,8 @@
         <section class="related-tools-card" aria-label="Related tools">
           <h2>Related Free Tools</h2>
           <div class="quick-links-grid">
-            ${related.map((rt) => `<a class="quick-link-chip" href="tools/${escapeHtml(rt.id)}.html">${escapeHtml(rt.name)}</a>`).join("")}
-            <a class="quick-link-chip" href="all-tools.html">Browse All Tools →</a>
+            ${related.map((rt) => `<a class="quick-link-chip" href="tools/${escapeHtml(rt.id)}.html">${escapeHtml(toolDisplayName(rt))}</a>`).join("")}
+            <a class="quick-link-chip" href="all-tools.html">${escapeHtml(t("allTools"))} &rarr;</a>
           </div>
         </section>
 

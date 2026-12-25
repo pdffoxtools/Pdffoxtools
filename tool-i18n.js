@@ -227,4 +227,78 @@
     }
     return out;
   };
+
+  // Complete category names for ALL 32 languages so All Tools & tooltips localize everywhere
+  const CAT_PACK = {
+    en: ["Edit & Annotate","Organize","Optimize & Compress","Create & Invoice","Security","Convert to PDF","Convert from PDF","Images","Passport Studio"],
+    es: ["Editar y anotar","Organizar","Optimizar y comprimir","Crear y facturar","Seguridad","Convertir a PDF","Convertir desde PDF","Imágenes","Estudio Pasaporte"],
+    fr: ["Modifier et annoter","Organiser","Optimiser et compresser","Créer et facturer","Sécurité","Convertir en PDF","Convertir depuis PDF","Images","Studio Photo"],
+    de: ["Bearbeiten & Annotieren","Organisieren","Optimieren & Komprimieren","Erstellen & Rechnung","Sicherheit","In PDF umwandeln","Aus PDF umwandeln","Bilder","Passfoto-Studio"],
+    pt: ["Editar e anotar","Organizar","Otimizar e comprimir","Criar e faturar","Segurança","Converter para PDF","Converter de PDF","Imagens","Estúdio Passaporte"],
+    ru: ["Редактирование","Организация","Оптимизация и сжатие","Создание и счета","Безопасность","Конвертировать в PDF","Конвертировать из PDF","Изображения","Фото на паспорт"],
+    ar: ["تعديل وتعليق","تنظيم","تحسين وضغط","إنشاء وفاتورة","الأمان","تحويل إلى PDF","تحويل من PDF","الصور","استوديو الجواز"],
+    zh: ["编辑与批注","整理","优化与压缩","创建与发票","安全","转换为 PDF","从 PDF 转换","图片","证件照工作室"],
+    ja: ["編集・注釈","整理","最適化・圧縮","作成・請求書","セキュリティ","PDFへ変換","PDFから変換","画像","証明写真スタジオ"],
+    ko: ["편집 및 주석","정리","최적화 및 압축","생성 및 인보이스","보안","PDF로 변환","PDF에서 변환","이미지","여권 사진 스튜디오"],
+    it: ["Modifica e annota","Organizza","Ottimizza e comprimi","Crea e fattura","Sicurezza","Converti in PDF","Converti da PDF","Immagini","Studio Fototessera"],
+    nl: ["Bewerken & annoteren","Organiseren","Optimaliseren & comprimeren","Maken & factuur","Beveiliging","Converteren naar PDF","Converteren van PDF","Afbeeldingen","Pasfoto Studio"],
+    tr: ["Düzenle ve Not Al","Düzenle","Optimize Et ve Sıkıştır","Oluştur ve Fatura","Güvenlik","PDF'ye Dönüştür","PDF'den Dönüştür","Görseller","Vesikalık Stüdyo"],
+    vi: ["Sửa & chú thích","Sắp xếp","Tối ưu & nén","Tạo & hóa đơn","Bảo mật","Chuyển sang PDF","Chuyển từ PDF","Hình ảnh","Studio Ảnh Thẻ"],
+    th: ["แก้ไขและหมายเหตุ","จัดระเบียบ","ปรับแต่งและบีบอัด","สร้างและใบแจ้งหนี้","ความปลอดภัย","แปลงเป็น PDF","แปลงจาก PDF","รูปภาพ","สตูดิโอรูปติดบัตร"],
+    id: ["Edit & Anotasi","Atur Halaman","Optimasi & Kompres","Buat & Faktur","Keamanan","Konversi ke PDF","Konversi dari PDF","Gambar","Studio Paspor"],
+    hi: ["एडिट और एनोटेट","पेज व्यवस्थित करें","ऑप्टिमाइज़ और कम्प्रेस","क्रिएट और इनवॉइस","सुरक्षा","PDF में बदलें","PDF से बदलें","इमेज टूल्स","पासपोर्ट स्टूडियो"],
+    mr: ["एडिट आणि एनोटेट","पेज व्यवस्थापित करा","ऑप्टिमाइझ आणि कॉम्प्रेस","क्रिएट आणि इनव्हॉइस","सुरक्षा","PDF मध्ये बदला","PDF मधून बदला","इमेज टूल्स","पासपोर्ट स्टुडिओ"],
+    bn: ["এডিট ও নোট","সাজান","অপটিমাইজ ও কম্প্রেস","তৈরি ও ইনভয়েস","সুরক্ষা","PDF-এ রূপান্তর","PDF থেকে রূপান্তর","ছবি","পাসপোর্ট স্টুডিও"],
+    ta: ["திருத்து & குறிப்பு","ஒழுங்குபடுத்து","சுருக்கு & மேம்படுத்து","உருவாக்கு & பில்","பாதுகாப்பு","PDF ஆக மாற்று","PDF இல் இருந்து மாற்று","படங்கள்","பாஸ்போர்ட் ஸ்டுடியோ"],
+    te: ["సవరించు & గమనిక","నిర్వహించు","కుదించు & ఆప్టిమైజ్","సృష్టించు & ఇన్‌వాయిస్","భద్రత","PDF గా మార్చు","PDF నుండి మార్చు","చిత్రాలు","పాస్‌పోర్ట్ స్టూడియో"],
+    gu: ["એડિટ અને નોંધ","ગોઠવો","ઑપ્ટિમાઇઝ અને કમ્પ્રેસ","બનાવો અને ઇનવોઇસ","સુરક્ષા","PDF માં બદલો","PDF માંથી બદલો","ઇમેજ","પાસપોર્ટ સ્ટુડિયો"],
+    pa: ["ਐਡਿਟ ਅਤੇ ਨੋਟ","ਤਰਤੀਬ ਦਿਓ","ਕੰਪ੍ਰੈੱਸ ਕਰੋ","ਬਣਾਓ ਅਤੇ ਇਨਵੌਇਸ","ਸੁਰੱਖਿਆ","PDF ਵਿੱਚ ਬਦਲੋ","PDF ਤੋਂ ਬਦਲੋ","ਤਸਵੀਰਾਂ","ਪਾਸਪੋਰਟ ਸਟੂਡੀਓ"],
+    ur: ["ترمیم اور نوٹ","ترتیب دیں","کمپریس کریں","بنائیں اور انوائس","سیکیورٹی","PDF میں تبدیل","PDF سے تبدیل","تصاویر","پاسپورٹ اسٹوڈیو"],
+    pl: ["Edytuj i opisuj","Organizuj","Optymalizuj i kompresuj","Utwórz i faktura","Bezpieczeństwo","Konwertuj do PDF","Konwertuj z PDF","Obrazy","Studio Paszportowe"],
+    uk: ["Редагування","Організація","Оптимізація та стиснення","Створення і рахунки","Безпека","Конвертувати в PDF","Конвертувати з PDF","Зображення","Фото на паспорт"],
+    sv: ["Redigera & anteckna","Organisera","Optimera & komprimera","Skapa & faktura","Säkerhet","Konvertera till PDF","Konvertera från PDF","Bilder","Passfoto Studio"],
+    ms: ["Edit & Anotasi","Susun","Optimum & Mampat","Cipta & Invois","Keselamatan","Tukar ke PDF","Tukar dari PDF","Imej","Studio Pasport"],
+    fa: ["ویرایش و یادداشت","سازماندهی","بهینه‌سازی و فشرده‌سازی","ایجاد و فاکتور","امنیت","تبدیل به PDF","تبدیل از PDF","تصاویر","استودیو پاسپورت"],
+    el: ["Επεξεργασία","Οργάνωση","Βελτιστοποίηση & Συμπίεση","Δημιουργία & Τιμολόγιο","Ασφάλεια","Μετατροπή σε PDF","Μετατροπή από PDF","Εικόνες","Στούντιο Φωτογραφίας"],
+    cs: ["Úpravy a poznámky","Uspořádat","Optimalizace a komprese","Vytvořit a faktura","Zabezpečení","Převést do PDF","Převést z PDF","Obrázky","Pasové studio"],
+    ro: ["Editare și adnotare","Organizează","Optimizare și comprimare","Creare și factură","Securitate","Convertește în PDF","Convertește din PDF","Imagini","Studio Pașaport"]
+  };
+  const CAT_IDS = ["edit-annotate","organize","optimize-compress","create-invoice","security","convert-to-pdf","convert-from-pdf","images","passport-studio"];
+
+  window.PDFFOX_I18N = window.PDFFOX_I18N || {};
+  Object.keys(CAT_PACK).forEach((code) => {
+    const entry = window.PDFFOX_I18N[code] || {};
+    entry.categories = entry.categories || {};
+    CAT_PACK[code].forEach((label, idx) => {
+      entry.categories[CAT_IDS[idx]] = label;
+    });
+    window.PDFFOX_I18N[code] = entry;
+  });
+
+  // Helper to get translated tool description (keeps accurate English fallback if no custom translation yet)
+  const EXACT_DESCS = {
+    hi: {
+      "merge-pdf": "कई PDF फ़ाइलों को अपने मनचाहे क्रम में जोड़कर एक सिंगल PDF बनाएं।",
+      "split-pdf": "PDF से चुने हुए पेज रेंज (जैसे 1-3, 5, 8-10) अलग करके नई PDF बनाएं।",
+      "compress-pdf": "क्वालिटी चुनकर अपने ब्राउज़र में ही PDF का साइज कम करें और तेज़ शेयर करें।",
+      "edit-pdf": "PDF पर टेक्स्ट लिखें, व्हाइटआउट/इरेज़र लगाएं, हाईलाइट करें, शेप बनाएं और डाउनलोड करें।",
+      "sign-pdf": "अपना सिग्नेचर ड्रॉ, टाइप या अपलोड करके PDF के किसी भी पेज पर लगाएं।",
+      "passport-photo-maker": "इंडिया (35×45mm), US (2×2in), UK व वीज़ा पासपोर्ट फोटो 4×6 या A4 प्रिंट शीट पर बनाएं।",
+      "exam-signature-resizer": "SSC, UPSC, IBPS, NEET, JEE व Railway फॉर्म के लिए सिग्नेचर का साइज और KB सेट करें।"
+    },
+    mr: {
+      "merge-pdf": "अनेक PDF फाइल्स तुमच्या हव्या त्या क्रमाने जोडून एकच PDF तयार करा.",
+      "split-pdf": "PDF मधील निवडक पेज रेंज (उदा. 1-3, 5) वेगळे करून नवीन PDF तयार करा.",
+      "compress-pdf": "दर्जा निवडून थेट ब्राउझरमध्ये PDF चा आकार कमी करा.",
+      "edit-pdf": "PDF वर मजकूर जोडा, व्हाइटआउट/हायलाइट करा आणि एडिट केलेली PDF सेव्ह करा.",
+      "sign-pdf": "तुमची स्वाक्षरी काढा, टाइप करा किंवा अपलोड करून PDF वर लावा.",
+      "passport-photo-maker": "भारत (35×45mm), US (2×2in) व व्हिसा पासपोर्ट फोटो 4×6 किंवा A4 शीटवर तयार करा.",
+      "exam-signature-resizer": "SSC, UPSC, IBPS, NEET, JEE आणि रेल्वे फॉर्मसाठी स्वाक्षरीचा आकार आणि KB सेट करा."
+    }
+  };
+  window.pdffoxToolDesc = function (tool, lang) {
+    if (!tool) return "";
+    if (!lang || lang === "en") return tool.desc;
+    return (EXACT_DESCS[lang] && EXACT_DESCS[lang][tool.id]) || tool.desc;
+  };
 })();
