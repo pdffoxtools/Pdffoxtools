@@ -685,82 +685,344 @@
   }
 
   /* =====================================================================
-     3. SPLIT PDF & SPLIT EVERY PAGE (ZIP)
+     3. SPLIT PDF & SPLIT EVERY PAGE (Visual Thumbnails, Cut Lines, Rotate & 100% Lossless Vector!)
      ===================================================================== */
   function mountSplit(tool, ctx) {
     const isEvery = tool.id === "split-every-page";
     ctx.body.innerHTML = `
-      ${!isEvery ? `
-        <div class="form-grid">
-          <div class="field-group">
-            <label>Page ranges to extract (e.g. 1-3, 5, 7-9)</label>
-            <input type="text" id="spRanges" class="ctrl-input" placeholder="1-2" />
-          </div>
+      <div class="form-grid" style="margin-bottom:10px">
+        <div class="field-group">
+          <label>Split Mode</label>
+          <select id="spMode" class="ctrl-select">
+            <option value="range" ${!isEvery ? "selected" : ""}>Extract Selected Pages / Range (1 PDF)</option>
+            <option value="cuts">Split at Cut Points (Multiple PDFs ZIP)</option>
+            <option value="fixed">Split Every N Pages (Multiple PDFs ZIP)</option>
+            <option value="every" ${isEvery ? "selected" : ""}>Split Every Single Page (ZIP)</option>
+          </select>
         </div>
-      ` : `<p class="studio-subtitle" style="margin-bottom:12px">Every page will be saved as an individual PDF inside one downloadable ZIP archive.</p>`}
-      ${livePreviewMarkup("spPrev", "Upload a PDF above to preview page 1 here.")}
+        <div class="field-group" id="spRangeGroup" ${isEvery ? 'style="display:none"' : ""}>
+          <label>Pages / Ranges (e.g. 1-3, 5, 7-9)</label>
+          <input type="text" id="spRanges" class="ctrl-input" placeholder="1-2" />
+        </div>
+        <div class="field-group" id="spFixedGroup" style="display:none">
+          <label>Pages per Split File (N)</label>
+          <input type="number" id="spEveryN" class="ctrl-input" min="1" max="500" value="2" />
+        </div>
+      </div>
+
+      <div class="studio-toolbar" id="spToolbar">
+        <button type="button" class="tool-btn" id="spRotAllL" title="Rotate all pages 90° left">↺ Rotate All Left</button>
+        <button type="button" class="tool-btn" id="spRotAllR" title="Rotate all pages 90° right">↻ Rotate All Right</button>
+        <button type="button" class="tool-btn" id="spRevOrder" title="Reverse page order">⇄ Reverse Order</button>
+        <button type="button" class="tool-btn" id="spResetRot" title="Reset rotation & cuts">Reset</button>
+        <button type="button" class="tool-btn" id="spSelAll">✓ Select All</button>
+        <button type="button" class="tool-btn" id="spSelNone">Clear Selection</button>
+      </div>
+
+      <div class="split-summary-box" id="spSummary">
+        Upload a PDF above to visually preview every page, choose cut points, and rotate direction with <strong>100% lossless vector quality</strong>.
+      </div>
+
+      <div class="canvas-stage" id="spStage">
+        <div class="canvas-empty-msg" id="spEmpty">Upload a PDF above to see all pages, cut lines &amp; direction controls.</div>
+        <div class="split-thumb-grid" id="spGrid" style="display:none"></div>
+      </div>
+
       <div class="studio-footer">
         <div class="studio-status" id="spStatus">Choose a PDF to get started.</div>
-        <button type="button" class="btn-primary-green" id="spRunBtn">${isEvery ? "📦 Split All to ZIP" : "✂ Split PDF"}</button>
+        <button type="button" class="btn-primary-green" id="spRunBtn">${isEvery ? "📦 Split All to ZIP" : "✂ Split PDF (Lossless)"}</button>
       </div>
     `;
+
+    const modeEl = ctx.body.querySelector("#spMode");
+    const rangeGroup = ctx.body.querySelector("#spRangeGroup");
+    const fixedGroup = ctx.body.querySelector("#spFixedGroup");
+    const rangesInput = ctx.body.querySelector("#spRanges");
+    const everyNInput = ctx.body.querySelector("#spEveryN");
+    const summaryEl = ctx.body.querySelector("#spSummary");
+    const emptyEl = ctx.body.querySelector("#spEmpty");
+    const gridEl = ctx.body.querySelector("#spGrid");
     const statusEl = ctx.body.querySelector("#spStatus");
+    const runBtn = ctx.body.querySelector("#spRunBtn");
+
     let currentFile = null;
-    let totalPages = 0;
+    let pdfBytes = null;
+    let pages = []; // { origIdx, dataUrl, rot, selected }
+    let cuts = new Set(); // positions `pos` where a split cut happens AFTER pages[pos]
+
+    function syncRangeInputFromSelection() {
+      const selNums = [];
+      pages.forEach((p, idx) => { if (p.selected) selNums.push(idx + 1); });
+      if (!selNums.length) { rangesInput.value = ""; return; }
+      const parts = [];
+      let start = selNums[0], prev = selNums[0];
+      for (let i = 1; i < selNums.length; i++) {
+        if (selNums[i] === prev + 1) { prev = selNums[i]; }
+        else { parts.push(start === prev ? `${start}` : `${start}-${prev}`); start = prev = selNums[i]; }
+      }
+      parts.push(start === prev ? `${start}` : `${start}-${prev}`);
+      rangesInput.value = parts.join(", ");
+    }
+
+    function applyRangeInputToSelection() {
+      const idxs = parsePageRanges(rangesInput.value, pages.length);
+      const set = new Set(idxs);
+      pages.forEach((p, i) => { p.selected = set.has(i); });
+    }
+
+    function buildSplitGroups() {
+      const mode = modeEl.value;
+      if (!pages.length) return [];
+      if (mode === "every") return pages.map((p) => [p]);
+      if (mode === "fixed") {
+        const n = Math.max(1, Number(everyNInput.value) || 2);
+        const out = [];
+        for (let i = 0; i < pages.length; i += n) out.push(pages.slice(i, i + n));
+        return out;
+      }
+      if (mode === "cuts") {
+        const out = [];
+        let cur = [];
+        for (let i = 0; i < pages.length; i++) {
+          cur.push(pages[i]);
+          if (cuts.has(i) && i < pages.length - 1) { out.push(cur); cur = []; }
+        }
+        if (cur.length) out.push(cur);
+        return out;
+      }
+      // range mode
+      const sel = pages.filter((p) => p.selected);
+      return sel.length ? [sel] : [];
+    }
+
+    function formatGroupLabel(grp) {
+      const nums = grp.map((p) => p.origIdx + 1);
+      if (nums.length === 1) return `p${nums[0]}`;
+      return `p${nums[0]}–${nums[nums.length - 1]} (${nums.length}pg)`;
+    }
+
+    function updateModeUI() {
+      const mode = modeEl.value;
+      rangeGroup.style.display = mode === "range" ? "flex" : "none";
+      fixedGroup.style.display = mode === "fixed" ? "flex" : "none";
+      runBtn.textContent = mode === "range" ? "✂ Split Selected PDF (Lossless)" : "📦 Split & Export ZIP (Lossless)";
+      renderGrid();
+    }
+
+    function updateSummary() {
+      if (!pages.length) {
+        summaryEl.innerHTML = "Upload a PDF above to visually preview every page, choose cut points, and rotate direction with <strong>100% lossless vector quality</strong>.";
+        return;
+      }
+      const mode = modeEl.value;
+      const groups = buildSplitGroups();
+      if (!groups.length) {
+        summaryEl.innerHTML = "<strong>No pages selected.</strong> Click page thumbnails below or enter a page range (e.g. <code>1-3, 5</code>).";
+        return;
+      }
+      const badges = groups.slice(0, 8).map((g, i) => `<span class="split-part-pill">Part ${i + 1}: ${esc(formatGroupLabel(g))}</span>`).join(" ");
+      const more = groups.length > 8 ? ` <span class="split-part-pill">+${groups.length - 8} more</span>` : "";
+      const rotCount = pages.filter((p) => p.rot !== 0).length;
+      const rotNote = rotCount ? ` • <strong>${rotCount} page(s) rotated</strong>` : "";
+      const hint = mode === "cuts"
+        ? "Click the <strong>✂ Cut</strong> button after any page to split there."
+        : mode === "range"
+        ? "Click any page card to select/deselect it for extraction."
+        : "Original vector text &amp; print sharpness preserved (100% lossless).";
+      summaryEl.innerHTML = `<div><strong>Output: ${groups.length} PDF file(s)</strong>${rotNote} — ${hint}</div><div class="split-parts-row">${badges}${more}</div>`;
+    }
+
+    function renderGrid() {
+      if (!pages.length) {
+        gridEl.style.display = "none";
+        emptyEl.style.display = "flex";
+        updateSummary();
+        return;
+      }
+      emptyEl.style.display = "none";
+      gridEl.style.display = "grid";
+      const mode = modeEl.value;
+      const fixedN = Math.max(1, Number(everyNInput.value) || 2);
+
+      // Compute which color group each page belongs to so splits are unmistakably clear
+      const groupIdxOf = new Array(pages.length).fill(0);
+      if (mode === "every") {
+        pages.forEach((_, i) => { groupIdxOf[i] = i; });
+      } else if (mode === "fixed") {
+        pages.forEach((_, i) => { groupIdxOf[i] = Math.floor(i / fixedN); });
+      } else if (mode === "cuts") {
+        let g = 0;
+        pages.forEach((_, i) => { groupIdxOf[i] = g; if (cuts.has(i)) g++; });
+      }
+
+      gridEl.innerHTML = pages.map((p, idx) => {
+        const isCutAfter = idx < pages.length - 1 && (
+          mode === "every" ||
+          (mode === "fixed" && (idx + 1) % fixedN === 0) ||
+          (mode === "cuts" && cuts.has(idx))
+        );
+        const selCls = mode === "range" ? (p.selected ? "selected" : "split-dim") : `split-grp-${groupIdxOf[idx] % 4}`;
+        return `
+          <div class="thumb-card split-card ${selCls}" data-pos="${idx}">
+            <div class="split-card-badge">${mode === "range" ? (p.selected ? "✓ Extract" : "Skip") : `Part ${groupIdxOf[idx] + 1}`}</div>
+            <div class="split-thumb-wrap" data-pick="${idx}" title="Click to toggle page ${p.origIdx + 1}">
+              <img src="${p.dataUrl}" alt="Page ${p.origIdx + 1}" style="transform:rotate(${p.rot}deg)" />
+            </div>
+            <div class="thumb-meta">Page ${p.origIdx + 1}${p.rot ? ` • ${p.rot}°` : ""}</div>
+            <div class="thumb-actions">
+              <button type="button" class="icon-mini-btn" data-act="rotL" data-pos="${idx}" title="Rotate Left 90°">↺</button>
+              <button type="button" class="icon-mini-btn" data-act="rotR" data-pos="${idx}" title="Rotate Right 90°">↻</button>
+              ${mode === "cuts" && idx < pages.length - 1 ? `<button type="button" class="icon-mini-btn ${isCutAfter ? "split-cut-active" : ""}" data-act="cut" data-pos="${idx}" title="Split right after this page">✂</button>` : ""}
+            </div>
+            ${isCutAfter ? `<div class="split-cut-indicator" aria-hidden="true">✂ SPLIT HERE</div>` : ""}
+          </div>
+        `;
+      }).join("");
+
+      if (mode === "range") {
+        gridEl.querySelectorAll("[data-pick]").forEach((el) => {
+          el.style.cursor = "pointer";
+          el.addEventListener("click", () => {
+            const i = Number(el.dataset.pick);
+            pages[i].selected = !pages[i].selected;
+            syncRangeInputFromSelection();
+            renderGrid();
+          });
+        });
+      }
+
+      gridEl.querySelectorAll("button[data-act]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const i = Number(btn.dataset.pos);
+          const act = btn.dataset.act;
+          if (act === "rotL") pages[i].rot = (pages[i].rot + 270) % 360;
+          if (act === "rotR") pages[i].rot = (pages[i].rot + 90) % 360;
+          if (act === "cut") {
+            if (cuts.has(i)) cuts.delete(i);
+            else cuts.add(i);
+          }
+          renderGrid();
+        });
+      });
+
+      updateSummary();
+    }
+
+    modeEl.addEventListener("change", updateModeUI);
+    rangesInput.addEventListener("input", () => {
+      if (!pages.length) return;
+      applyRangeInputToSelection();
+      renderGrid();
+    });
+    everyNInput.addEventListener("input", () => renderGrid());
+
+    ctx.body.querySelector("#spRotAllL").addEventListener("click", () => {
+      pages.forEach((p) => { p.rot = (p.rot + 270) % 360; });
+      renderGrid();
+    });
+    ctx.body.querySelector("#spRotAllR").addEventListener("click", () => {
+      pages.forEach((p) => { p.rot = (p.rot + 90) % 360; });
+      renderGrid();
+    });
+    ctx.body.querySelector("#spRevOrder").addEventListener("click", () => {
+      pages.reverse();
+      cuts.clear();
+      if (modeEl.value === "range") syncRangeInputFromSelection();
+      renderGrid();
+    });
+    ctx.body.querySelector("#spResetRot").addEventListener("click", () => {
+      pages.forEach((p) => { p.rot = 0; });
+      cuts.clear();
+      renderGrid();
+    });
+    ctx.body.querySelector("#spSelAll").addEventListener("click", () => {
+      pages.forEach((p) => { p.selected = true; });
+      syncRangeInputFromSelection();
+      renderGrid();
+    });
+    ctx.body.querySelector("#spSelNone").addEventListener("click", () => {
+      pages.forEach((p) => { p.selected = false; });
+      syncRangeInputFromSelection();
+      renderGrid();
+    });
 
     wireFilePicker(tool, ctx, async (files) => {
       if (!files.length) {
-        currentFile = null;
+        currentFile = null; pdfBytes = null; pages = []; cuts.clear();
         setStatus(statusEl, "Choose a PDF to get started.");
-        updatePdfLivePreview("spPrev", ctx, null);
+        renderGrid();
         return;
       }
       try {
         currentFile = files[0];
-        updatePdfLivePreview("spPrev", ctx, currentFile);
-        const { PDFDocument } = ensurePdfLib();
-        const src = await PDFDocument.load(await readBytes(currentFile), { ignoreEncryption: true });
-        totalPages = src.getPageCount();
-        setStatus(statusEl, `Loaded ${totalPages} page(s).`, "success");
-        const r = ctx.body.querySelector("#spRanges");
-        if (r && !r.value) r.value = totalPages >= 2 ? `1-${Math.min(2, totalPages)}` : "1";
+        pdfBytes = await readBytes(currentFile);
+        setStatus(statusEl, "Rendering page thumbnails...");
+        const doc = await openPdfJs(pdfBytes);
+        pages = [];
+        cuts.clear();
+        const defaultCount = Math.min(2, doc.numPages);
+        for (let i = 1; i <= doc.numPages; i++) {
+          const c = document.createElement("canvas");
+          await renderPdfPage(doc, i, 0.38, c);
+          pages.push({ origIdx: i - 1, dataUrl: c.toDataURL("image/jpeg", 0.8), rot: 0, selected: i <= defaultCount });
+        }
+        // Default cut right after page 1 (or halfway) so users immediately see how cuts work
+        if (doc.numPages >= 2) cuts.add(Math.floor(doc.numPages / 2) - 1);
+        syncRangeInputFromSelection();
+        updateModeUI();
+        setStatus(statusEl, `Loaded ${pages.length} page(s). Adjust split points or rotate direction, then click Split!`, "success");
       } catch (err) {
-        setStatus(statusEl, err.message, "error");
+        setStatus(statusEl, err.message || "Could not open PDF.", "error");
       }
     });
 
-    ctx.body.querySelector("#spRunBtn").addEventListener("click", async () => {
-      if (!currentFile) { setStatus(statusEl, "Please select a PDF first.", "error"); return; }
+    runBtn.addEventListener("click", async () => {
+      if (!currentFile || !pdfBytes) { setStatus(statusEl, "Please select a PDF first.", "error"); return; }
+      const groups = buildSplitGroups();
+      if (!groups.length) {
+        setStatus(statusEl, `Select at least one valid page (1 to ${pages.length}).`, "error");
+        return;
+      }
       try {
-        const { PDFDocument } = ensurePdfLib();
-        const src = await PDFDocument.load(await readBytes(currentFile), { ignoreEncryption: true });
-        const max = src.getPageCount();
+        const { PDFDocument, degrees } = ensurePdfLib();
+        const src = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
 
-        if (isEvery) {
-          if (!window.JSZip) throw new Error("ZIP library still loading.");
-          setStatus(statusEl, `Splitting ${max} pages into ZIP...`);
-          const zip = new window.JSZip();
-          for (let i = 0; i < max; i++) {
-            const sub = await PDFDocument.create();
-            const [p] = await sub.copyPages(src, [i]);
-            sub.addPage(p);
-            zip.file(`${baseName(currentFile.name)}-page-${i + 1}.pdf`, await sub.save());
-          }
-          const blob = await zip.generateAsync({ type: "blob" });
-          downloadBlob(blob, `${baseName(currentFile.name)}-pages.zip`);
-          setStatus(statusEl, `Exported ${max} PDFs in ZIP (${fmtSize(blob.size)})!`, "success");
-        } else {
-          const idxs = parsePageRanges(ctx.body.querySelector("#spRanges").value, max);
-          if (!idxs.length) { setStatus(statusEl, `Enter valid pages between 1 and ${max}.`, "error"); return; }
+        if (groups.length === 1) {
+          setStatus(statusEl, "Creating lossless split PDF...");
           const sub = await PDFDocument.create();
-          const copied = await sub.copyPages(src, idxs);
-          copied.forEach((p) => sub.addPage(p));
-          const out = await sub.save();
+          for (const item of groups[0]) {
+            const [p] = await sub.copyPages(src, [item.origIdx]);
+            if (item.rot) p.setRotation(degrees(((p.getRotation().angle || 0) + item.rot) % 360));
+            sub.addPage(p);
+          }
+          const out = await sub.save({ useObjectStreams: true });
           downloadBytes(out, `${baseName(currentFile.name)}-split.pdf`);
-          setStatus(statusEl, `Extracted ${idxs.length} page(s) (${fmtSize(out.length)})!`, "success");
+          setStatus(statusEl, `Done! Extracted ${groups[0].length} page(s) losslessly (${fmtSize(out.length)})!`, "success");
+          return;
         }
+
+        if (!window.JSZip) throw new Error("ZIP library is still loading. Please retry in a second.");
+        const zip = new window.JSZip();
+        for (let gIdx = 0; gIdx < groups.length; gIdx++) {
+          const grp = groups[gIdx];
+          setStatus(statusEl, `Splitting part ${gIdx + 1} / ${groups.length}...`);
+          const sub = await PDFDocument.create();
+          for (const item of grp) {
+            const [p] = await sub.copyPages(src, [item.origIdx]);
+            if (item.rot) p.setRotation(degrees(((p.getRotation().angle || 0) + item.rot) % 360));
+            sub.addPage(p);
+          }
+          const fname = grp.length === 1
+            ? `${baseName(currentFile.name)}-page-${grp[0].origIdx + 1}.pdf`
+            : `${baseName(currentFile.name)}-part-${gIdx + 1}-p${grp[0].origIdx + 1}-to-p${grp[grp.length - 1].origIdx + 1}.pdf`;
+          zip.file(fname, await sub.save({ useObjectStreams: true }));
+        }
+        const blob = await zip.generateAsync({ type: "blob" });
+        downloadBlob(blob, `${baseName(currentFile.name)}-split-${groups.length}-files.zip`);
+        setStatus(statusEl, `Done! Exported ${groups.length} lossless PDFs in ZIP (${fmtSize(blob.size)})!`, "success");
       } catch (err) {
-        setStatus(statusEl, err.message, "error");
+        setStatus(statusEl, err.message || "Split failed.", "error");
       }
     });
   }

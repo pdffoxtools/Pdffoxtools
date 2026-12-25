@@ -2860,3 +2860,131 @@ input[type="range"] {
     grid-template-columns: 1fr;
   }
 }
+
+/* =====================================================================
+   Visual Split PDF Studio Styles (Thumbnails, Part Colors, Cut Lines & Rotate)
+   ===================================================================== */
+.split-summary-box {
+  margin: 10px 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.split-summary-box strong {
+  color: var(--text);
+}
+
+.split-parts-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.split-part-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--primary);
+  border: 1px solid rgba(37, 99, 235, 0.25);
+}
+
+.split-thumb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(134px, 1fr));
+  gap: 14px 12px;
+  width: 100%;
+}
+
+.split-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 6px;
+}
+
+.split-card.split-dim {
+  opacity: 0.45;
+  border-style: dashed;
+}
+
+.split-card.split-grp-0 { border-color: #2563eb; }
+.split-card.split-grp-1 { border-color: #059669; }
+.split-card.split-grp-2 { border-color: #d97706; }
+.split-card.split-grp-3 { border-color: #7c3aed; }
+
+.split-card-badge {
+  font-size: 0.66rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  margin-bottom: 5px;
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.split-card.selected .split-card-badge {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.split-card.split-grp-0 .split-card-badge { background: rgba(37, 99, 235, 0.14); color: #1d4ed8; }
+.split-card.split-grp-1 .split-card-badge { background: rgba(5, 150, 105, 0.14); color: #047857; }
+.split-card.split-grp-2 .split-card-badge { background: rgba(217, 119, 6, 0.14); color: #b45309; }
+.split-card.split-grp-3 .split-card-badge { background: rgba(124, 58, 237, 0.14); color: #6d28d9; }
+
+.split-thumb-wrap {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+}
+
+.split-thumb-wrap img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border: none;
+  transition: transform 0.2s ease;
+}
+
+.split-cut-active {
+  background: #dc2626 !important;
+  color: #ffffff !important;
+  border-color: #dc2626 !important;
+}
+
+.split-cut-indicator {
+  margin-top: 6px;
+  width: 100%;
+  text-align: center;
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: #dc2626;
+  border-top: 2px dashed #dc2626;
+  padding-top: 3px;
+  letter-spacing: 0.03em;
+}
+
+@media (max-width: 520px) {
+  .split-thumb-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 8px;
+  }
+}
