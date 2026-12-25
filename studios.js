@@ -2028,6 +2028,228 @@
     });
   }
 
+  /* ---- Shared Line & Box Paper Style Controls (Used by ALL Create & Invoice Tools) ---- */
+  function paperStyleControlsHtml(pfx, defaults = {}) {
+    const defStyle = defaults.style || "ruled-boxed";
+    const defColor = defaults.color || "#2563eb";
+    const defTextCol = defaults.textColor || "#0f172a";
+    const defBgCol = defaults.bgColor || "#ffffff";
+    const defHdrFill = defaults.headerFill || "#dbeafe";
+    const defSpacing = defaults.spacing || 18;
+    const defMargin = defaults.margin || 28;
+    const defSize = defaults.pageSize || "A4";
+    const showFont = defaults.showFont !== false;
+    const showSign = defaults.showSign !== false;
+    const lineSwatches = ["#2563eb","#059669","#dc2626","#ea580c","#7c3aed","#1e3a8a","#d97706","#0f172a"];
+    const bgSwatches = ["#ffffff","#fffbeb","#eff6ff","#ecfdf5","#fff1f2","#f5f3ff"];
+    return `
+      <div class="pp-section" style="margin:10px 0 12px" data-paper-pfx="${pfx}">
+        <div class="pp-section-title">Paper Line, Box &amp; Color Options</div>
+        <div class="form-grid" style="margin-bottom:8px">
+          <div class="field-group">
+            <label>Line / Box Style</label>
+            <select id="${pfx}Style" class="ctrl-select">
+              <option value="plain" ${defStyle === "plain" ? "selected" : ""}>Clean Plain (No Box / Lines)</option>
+              <option value="boxed" ${defStyle === "boxed" ? "selected" : ""}>Outer Box Frame (Bordered)</option>
+              <option value="double-box" ${defStyle === "double-box" ? "selected" : ""}>Double Frame Box (Official)</option>
+              <option value="ruled" ${defStyle === "ruled" ? "selected" : ""}>Ruled Notebook Lines</option>
+              <option value="ruled-boxed" ${defStyle === "ruled-boxed" ? "selected" : ""}>Ruled Lines + Outer Box</option>
+              <option value="grid" ${defStyle === "grid" ? "selected" : ""}>Graph / Square Box Grid</option>
+              <option value="grid-boxed" ${defStyle === "grid-boxed" ? "selected" : ""}>Box Grid + Outer Frame</option>
+              <option value="dots" ${defStyle === "dots" ? "selected" : ""}>Dot Grid</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label>Page Size</label>
+            <select id="${pfx}Size" class="ctrl-select">
+              <option value="A4" ${defSize === "A4" ? "selected" : ""}>A4</option>
+              <option value="Letter" ${defSize === "Letter" ? "selected" : ""}>Letter</option>
+              <option value="Legal" ${defSize === "Legal" ? "selected" : ""}>Legal</option>
+              <option value="A5" ${defSize === "A5" ? "selected" : ""}>A5</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label>Line / Box Color</label>
+            <div class="pp-swatch-row" style="margin-top:0">
+              ${lineSwatches.map((hex) => `<button type="button" class="pp-swatch ${hex.toLowerCase() === defColor.toLowerCase() ? "active" : ""}" data-ps-target="${pfx}Color" data-ps-val="${hex}" style="background:${hex};width:22px;height:22px" title="${hex}"></button>`).join("")}
+              <input id="${pfx}Color" type="color" value="${defColor}" class="ctrl-color" style="width:32px;height:24px" title="Custom Line/Box Color" />
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Paper Background Color</label>
+            <div class="pp-swatch-row" style="margin-top:0">
+              ${bgSwatches.map((hex) => `<button type="button" class="pp-swatch ${hex.toLowerCase() === defBgCol.toLowerCase() ? "active" : ""}" data-ps-target="${pfx}BgCol" data-ps-val="${hex}" style="background:${hex};width:22px;height:22px" title="${hex}"></button>`).join("")}
+              <input id="${pfx}BgCol" type="color" value="${defBgCol}" class="ctrl-color" style="width:32px;height:24px" title="Custom Paper Color" />
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Header Box Fill Color</label>
+            <input id="${pfx}HdrFill" type="color" value="${defHdrFill}" class="ctrl-color" style="width:100%;height:34px" />
+          </div>
+          ${showFont ? `
+          <div class="field-group">
+            <label>Text Color</label>
+            <input id="${pfx}TextCol" type="color" value="${defTextCol}" class="ctrl-color" style="width:100%;height:34px" />
+          </div>` : ""}
+          <div class="field-group">
+            <label>Line Thickness (pt)</label>
+            <input id="${pfx}Thick" type="number" min="0.4" max="3" step="0.2" value="1.0" class="ctrl-input" />
+          </div>
+          <div class="field-group">
+            <label>Line / Grid Spacing (pt)</label>
+            <input id="${pfx}Space" type="number" min="12" max="38" value="${defSpacing}" class="ctrl-input" />
+          </div>
+          <div class="field-group">
+            <label>Box Margin (pt)</label>
+            <input id="${pfx}Margin" type="number" min="16" max="54" value="${defMargin}" class="ctrl-input" />
+          </div>
+          ${showFont ? `
+          <div class="field-group">
+            <label>Font Size (pt)</label>
+            <input id="${pfx}FontSize" type="number" min="8" max="18" value="${defaults.fontSize || 10.5}" class="ctrl-input" />
+          </div>` : ""}
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:0.78rem">
+          <label class="ctrl-label"><input type="checkbox" id="${pfx}RedMargin" ${defaults.redMargin ? "checked" : ""} /> Red Margin Line</label>
+          <label class="ctrl-label"><input type="checkbox" id="${pfx}HeaderBox" ${defaults.headerBox !== false ? "checked" : ""} /> Title / Date Header Box</label>
+          <label class="ctrl-label"><input type="checkbox" id="${pfx}PageNum" checked /> Page Numbers</label>
+          ${showSign ? `<label class="ctrl-label"><input type="checkbox" id="${pfx}SignBox" /> Signature Box</label>` : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  function bindPaperStyleSwatches(root) {
+    root.querySelectorAll("[data-ps-target]").forEach((btn) => {
+      if (btn.dataset.psBound) return;
+      btn.dataset.psBound = "1";
+      btn.addEventListener("click", () => {
+        const targetId = btn.dataset.psTarget;
+        const val = btn.dataset.psVal;
+        const inp = root.querySelector("#" + targetId);
+        if (!inp) return;
+        inp.value = val;
+        root.querySelectorAll(`[data-ps-target="${targetId}"]`).forEach((b) => b.classList.toggle("active", b === btn));
+        // Auto-tint header box softly when line/box color changes
+        if (targetId.endsWith("Color")) {
+          const pfx = targetId.slice(0, -5);
+          const hdrEl = root.querySelector("#" + pfx + "HdrFill");
+          if (hdrEl) {
+            const c = hexToRgb01(val);
+            const r = Math.round((c.r + (1 - c.r) * 0.84) * 255).toString(16).padStart(2, "0");
+            const g = Math.round((c.g + (1 - c.g) * 0.84) * 255).toString(16).padStart(2, "0");
+            const b = Math.round((c.b + (1 - c.b) * 0.84) * 255).toString(16).padStart(2, "0");
+            hdrEl.value = "#" + r + g + b;
+            hdrEl.dispatchEvent(new Event("input"));
+          }
+        }
+        inp.dispatchEvent(new Event("input"));
+        inp.dispatchEvent(new Event("change"));
+      });
+    });
+  }
+
+  function readPaperStyle(root, pfx) {
+    return {
+      style: root.querySelector(`#${pfx}Style`)?.value || "ruled-boxed",
+      pageSize: root.querySelector(`#${pfx}Size`)?.value || "A4",
+      color: root.querySelector(`#${pfx}Color`)?.value || "#2563eb",
+      bgColor: root.querySelector(`#${pfx}BgCol`)?.value || "#ffffff",
+      headerFill: root.querySelector(`#${pfx}HdrFill`)?.value || "#dbeafe",
+      textColor: root.querySelector(`#${pfx}TextCol`)?.value || "#0f172a",
+      thick: Math.max(0.3, Math.min(3, Number(root.querySelector(`#${pfx}Thick`)?.value) || 1.0)),
+      spacing: Math.max(12, Math.min(40, Number(root.querySelector(`#${pfx}Space`)?.value) || 18)),
+      margin: Math.max(16, Math.min(60, Number(root.querySelector(`#${pfx}Margin`)?.value) || 28)),
+      fontSize: Math.max(8, Math.min(18, Number(root.querySelector(`#${pfx}FontSize`)?.value) || 10.5)),
+      redMargin: !!root.querySelector(`#${pfx}RedMargin`)?.checked,
+      headerBox: !!root.querySelector(`#${pfx}HeaderBox`)?.checked,
+      pageNum: !!root.querySelector(`#${pfx}PageNum`)?.checked,
+      signBox: !!root.querySelector(`#${pfx}SignBox`)?.checked
+    };
+  }
+
+  function drawPaperPageStyle(pg, opts, rgbFn, titleText, fBold, fReg, pageIndex, totalPages, sanitizeFn) {
+    const { width: w, height: h } = pg.getSize();
+    const m = opts.margin;
+    const c = hexToRgb01(opts.color);
+    const bg = hexToRgb01(opts.bgColor || "#ffffff");
+    const hf = hexToRgb01(opts.headerFill || "#dbeafe");
+    const tc = hexToRgb01(opts.textColor || "#0f172a");
+    const col = rgbFn(c.r, c.g, c.b);
+    const softCol = rgbFn(Math.min(1, c.r + (1 - c.r) * 0.5), Math.min(1, c.g + (1 - c.g) * 0.5), Math.min(1, c.b + (1 - c.b) * 0.5));
+    const textRgb = rgbFn(tc.r, tc.g, tc.b);
+    const st = opts.style;
+    const th = opts.thick;
+
+    // 0. Paper background tint (if non-white)
+    if ((opts.bgColor || "#ffffff").toLowerCase() !== "#ffffff") {
+      pg.drawRectangle({ x: 0, y: 0, width: w, height: h, color: rgbFn(bg.r, bg.g, bg.b) });
+    }
+
+    // 1. Grid / Dots / Ruled lines background
+    if (st === "grid" || st === "grid-boxed") {
+      for (let x = m; x <= w - m; x += opts.spacing) {
+        pg.drawLine({ start: { x, y: m }, end: { x, y: h - m }, thickness: Math.max(0.35, th * 0.5), color: softCol });
+      }
+      for (let y = h - m; y >= m; y -= opts.spacing) {
+        pg.drawLine({ start: { x: m, y }, end: { x: w - m, y }, thickness: Math.max(0.35, th * 0.5), color: softCol });
+      }
+    } else if (st === "dots") {
+      for (let x = m + 4; x <= w - m; x += opts.spacing) {
+        for (let y = h - m - 4; y >= m; y -= opts.spacing) {
+          pg.drawCircle({ x, y, size: Math.max(0.85, th * 0.9), color: softCol });
+        }
+      }
+    } else if (st === "ruled" || st === "ruled-boxed") {
+      const topStart = opts.headerBox ? h - m - 48 : h - m - opts.spacing;
+      const botStop = opts.signBox ? m + 64 : m + 16;
+      for (let y = topStart; y >= botStop; y -= opts.spacing) {
+        pg.drawLine({ start: { x: m + 4, y }, end: { x: w - m - 4, y }, thickness: Math.max(0.45, th * 0.65), color: softCol });
+      }
+    }
+
+    // 2. Red vertical notebook margin line
+    if (opts.redMargin) {
+      pg.drawLine({ start: { x: m + 34, y: m }, end: { x: m + 34, y: h - m }, thickness: Math.max(0.9, th), color: rgbFn(0.88, 0.25, 0.25) });
+    }
+
+    // 3. Outer frame box / Double box
+    if (st === "boxed" || st === "ruled-boxed" || st === "grid-boxed" || st === "double-box") {
+      pg.drawRectangle({ x: m, y: m, width: w - m * 2, height: h - m * 2, borderColor: col, borderWidth: Math.max(1.1, th * 1.25) });
+    }
+    if (st === "double-box") {
+      pg.drawRectangle({ x: m + 5, y: m + 5, width: w - (m + 5) * 2, height: h - (m + 5) * 2, borderColor: col, borderWidth: Math.max(0.65, th * 0.75) });
+    }
+
+    // 4. Colored Header Title Box
+    let contentTop = h - m - 24;
+    if (opts.headerBox && (titleText || pageIndex === 0)) {
+      const hdrH = 38;
+      pg.drawRectangle({ x: m + 6, y: h - m - hdrH - 6, width: w - (m + 6) * 2, height: hdrH, color: rgbFn(hf.r, hf.g, hf.b), borderColor: col, borderWidth: Math.max(0.8, th * 0.95) });
+      const safeTitle = sanitizeFn ? sanitizeFn(titleText || "Document") : String(titleText || "Document");
+      if (fBold) pg.drawText(safeTitle.slice(0, 56), { x: m + 16, y: h - m - 29, size: 13.5, font: fBold, color: col });
+      if (fReg) pg.drawText(`Date: ${new Date().toISOString().slice(0, 10)}`, { x: w - m - 108, y: h - m - 28, size: 8.5, font: fReg, color: textRgb });
+      contentTop = h - m - hdrH - 22;
+    }
+
+    // 5. Optional Signature Box
+    if (opts.signBox) {
+      const sw = 154, sh = 50;
+      pg.drawRectangle({ x: w - m - sw - 8, y: m + 10, width: sw, height: sh, color: rgbFn(1, 1, 1), borderColor: col, borderWidth: Math.max(0.8, th * 0.85) });
+      if (fBold) pg.drawText("Authorized Signatory", { x: w - m - sw + 18, y: m + 18, size: 8, font: fBold, color: col });
+    }
+
+    // 6. Optional Page Numbers
+    if (opts.pageNum && fReg) {
+      const lbl = totalPages ? `Page ${pageIndex + 1} of ${totalPages}` : `Page ${pageIndex + 1}`;
+      pg.drawText(lbl, { x: m + 10, y: Math.max(10, m - 12), size: 8, font: fReg, color: col });
+    }
+
+    const contentLeft = opts.redMargin ? m + 42 : m + 14;
+    const contentBottom = opts.signBox ? m + 70 : m + 20;
+    return { contentLeft, contentTop, contentBottom, contentWidth: w - contentLeft - (m + 14), textRgb, borderRgb: col };
+  }
+
   /* =====================================================================
      10. CREATE PDF INVOICE VISUALLY
      ===================================================================== */
@@ -2041,12 +2263,17 @@
         <div class="field-group"><label>Paper / Line Box Style</label>
           <select id="ivBoxStyle" class="ctrl-select">
             <option value="boxed" selected>Paper Line Box (Full Grid &amp; Border)</option>
-            <option value="ledger">Ruled Paper Bill (Classic GST Box)</option>
+            <option value="double-box">Double Frame Box (Official GST Bill)</option>
+            <option value="ledger">Ruled Paper Bill (Classic Register)</option>
             <option value="minimal">Clean Minimal</option>
           </select>
         </div>
+        <div class="field-group"><label>Page Size</label><select id="ivPageSize" class="ctrl-select"><option value="A4">A4</option><option value="Letter">Letter</option></select></div>
+        <div class="field-group"><label>Border / Line Color</label><input id="ivBorderCol" type="color" value="#1d4ed8" class="ctrl-color" style="width:100%;height:34px" /></div>
+        <div class="field-group"><label>Invoice Theme Color</label><input id="ivThemeCol" type="color" value="#1e3a8a" class="ctrl-color" style="width:100%;height:34px" /></div>
         <div class="field-group"><label>Invoice #</label><input id="ivNum" class="ctrl-input" value="INV-001" /></div>
         <div class="field-group"><label>Date</label><input id="ivDate" type="date" class="ctrl-input" value="${new Date().toISOString().slice(0, 10)}" /></div>
+        <div class="field-group"><label>Discount (%)</label><input id="ivDisc" type="number" min="0" max="100" value="0" class="ctrl-input" /></div>
         <div class="field-group"><label>Tax / GST (%)</label><input id="ivTax" type="number" min="0" max="100" value="18" class="ctrl-input" /></div>
         <div class="field-group"><label>Currency Symbol</label><input id="ivCur" class="ctrl-input" value="Rs." /></div>
       </div>
@@ -2058,6 +2285,7 @@
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
         <button type="button" class="tool-btn" id="ivAddRow">+ Add Item</button>
         <label class="ctrl-label"><input type="checkbox" id="ivShowSign" checked /> Include Signature Box</label>
+        <label class="ctrl-label"><input type="checkbox" id="ivShowNotesBox" checked /> Box Around Notes</label>
       </div>
 
       <div class="field-group" style="margin-top:8px">
@@ -2082,11 +2310,14 @@
 
     function calc() {
       const cur = ctx.body.querySelector("#ivCur").value || "Rs.";
+      const discPct = Math.max(0, Math.min(100, Number(ctx.body.querySelector("#ivDisc")?.value) || 0));
       const taxPct = Math.max(0, Number(ctx.body.querySelector("#ivTax").value) || 0);
       const sub = rows.reduce((s, r) => s + (Number(r.qty) || 0) * (Number(r.rate) || 0), 0);
-      const tax = sub * (taxPct / 100);
-      totalsEl.textContent = `Subtotal: ${cur} ${sub.toFixed(2)} | Tax: ${cur} ${tax.toFixed(2)} | Total: ${cur} ${(sub + tax).toFixed(2)}`;
-      return { cur, taxPct, sub, tax, total: sub + tax };
+      const disc = sub * (discPct / 100);
+      const taxable = Math.max(0, sub - disc);
+      const tax = taxable * (taxPct / 100);
+      totalsEl.textContent = `Subtotal: ${cur} ${sub.toFixed(2)}${disc > 0 ? ` | Disc: -${cur} ${disc.toFixed(2)}` : ""} | Tax: ${cur} ${tax.toFixed(2)} | Total: ${cur} ${(taxable + tax).toFixed(2)}`;
+      return { cur, discPct, disc, taxPct, sub, tax, total: taxable + tax };
     }
 
     function renderRows() {
@@ -2119,6 +2350,7 @@
 
     ctx.body.querySelector("#ivAddRow").addEventListener("click", () => { rows.push({ desc: "Item", qty: 1, rate: 0 }); renderRows(); });
     ctx.body.querySelector("#ivTax").addEventListener("input", calc);
+    ctx.body.querySelector("#ivDisc").addEventListener("input", calc);
     ctx.body.querySelector("#ivCur").addEventListener("input", calc);
     renderRows();
 
@@ -2127,7 +2359,7 @@
       xmlBtn.addEventListener("click", () => {
         const t = calc();
         const invNum = ctx.body.querySelector("#ivNum").value || "INV-001";
-        const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<Invoice>\n  <InvoiceNumber>${esc(invNum)}</InvoiceNumber>\n  <IssueDate>${esc(ctx.body.querySelector("#ivDate").value)}</IssueDate>\n  <Seller>${esc(ctx.body.querySelector("#ivFrom").value)}</Seller>\n  <SellerTaxID>${esc(ctx.body.querySelector("#ivGstin").value)}</SellerTaxID>\n  <Buyer>${esc(ctx.body.querySelector("#ivTo").value)}</Buyer>\n  <Currency>${esc(t.cur)}</Currency>\n  <Lines>\n${rows.map((r) => `    <Line><Description>${esc(r.desc)}</Description><Qty>${r.qty}</Qty><Rate>${r.rate}</Rate><Amount>${(r.qty * r.rate).toFixed(2)}</Amount></Line>`).join("\n")}\n  </Lines>\n  <Subtotal>${t.sub.toFixed(2)}</Subtotal>\n  <TaxRate>${t.taxPct}</TaxRate>\n  <TaxAmount>${t.tax.toFixed(2)}</TaxAmount>\n  <Total>${t.total.toFixed(2)}</Total>\n</Invoice>`;
+        const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<Invoice>\n  <InvoiceNumber>${esc(invNum)}</InvoiceNumber>\n  <IssueDate>${esc(ctx.body.querySelector("#ivDate").value)}</IssueDate>\n  <Seller>${esc(ctx.body.querySelector("#ivFrom").value)}</Seller>\n  <SellerTaxID>${esc(ctx.body.querySelector("#ivGstin").value)}</SellerTaxID>\n  <Buyer>${esc(ctx.body.querySelector("#ivTo").value)}</Buyer>\n  <Currency>${esc(t.cur)}</Currency>\n  <Lines>\n${rows.map((r) => `    <Line><Description>${esc(r.desc)}</Description><Qty>${r.qty}</Qty><Rate>${r.rate}</Rate><Amount>${(r.qty * r.rate).toFixed(2)}</Amount></Line>`).join("\n")}\n  </Lines>\n  <Subtotal>${t.sub.toFixed(2)}</Subtotal>\n  <Discount>${t.disc.toFixed(2)}</Discount>\n  <TaxRate>${t.taxPct}</TaxRate>\n  <TaxAmount>${t.tax.toFixed(2)}</TaxAmount>\n  <Total>${t.total.toFixed(2)}</Total>\n</Invoice>`;
         downloadBlob(new Blob([xml], { type: "application/xml" }), `${invNum}-einvoice.xml`);
       });
     }
@@ -2136,49 +2368,57 @@
       try {
         const { PDFDocument, StandardFonts, rgb } = ensurePdfLib();
         const doc = await PDFDocument.create();
-        const pg = doc.addPage(PAGE_SIZES.A4);
+        const pgSize = PAGE_SIZES[ctx.body.querySelector("#ivPageSize")?.value] || PAGE_SIZES.A4;
+        const pg = doc.addPage(pgSize);
         const fReg = await doc.embedFont(StandardFonts.Helvetica);
         const fBold = await doc.embedFont(StandardFonts.HelveticaBold);
         const { width, height } = pg.getSize();
         const t = calc();
         const boxStyle = ctx.body.querySelector("#ivBoxStyle").value;
         const showSign = ctx.body.querySelector("#ivShowSign").checked;
+        const showNotesBox = ctx.body.querySelector("#ivShowNotesBox").checked;
         const gstin = ctx.body.querySelector("#ivGstin").value.trim();
-        const ink = rgb(0.18, 0.22, 0.28);
-        const borderInk = rgb(0.35, 0.42, 0.52);
+        const bc = hexToRgb01(ctx.body.querySelector("#ivBorderCol")?.value || "#1d4ed8");
+        const tc = hexToRgb01(ctx.body.querySelector("#ivThemeCol")?.value || "#1e3a8a");
+        const ink = rgb(0.12, 0.16, 0.24);
+        const borderInk = rgb(bc.r, bc.g, bc.b);
+        const themeInk = rgb(tc.r, tc.g, tc.b);
 
-        if (boxStyle === "boxed" || boxStyle === "ledger") {
+        if (boxStyle !== "minimal") {
           pg.drawRectangle({ x: 24, y: 24, width: width - 48, height: height - 48, borderColor: borderInk, borderWidth: 1.5 });
+        }
+        if (boxStyle === "double-box") {
+          pg.drawRectangle({ x: 29, y: 29, width: width - 58, height: height - 58, borderColor: borderInk, borderWidth: 0.75 });
         }
 
         if (boxStyle === "ledger") {
-          pg.drawRectangle({ x: 24, y: height - 88, width: width - 48, height: 64, color: rgb(0.95, 0.96, 0.98), borderColor: borderInk, borderWidth: 1 });
-          pg.drawText("TAX INVOICE", { x: 40, y: height - 62, size: 22, font: fBold, color: ink });
+          pg.drawRectangle({ x: 24, y: height - 88, width: width - 48, height: 64, color: rgb(Math.min(1, tc.r + (1 - tc.r) * 0.88), Math.min(1, tc.g + (1 - tc.g) * 0.88), Math.min(1, tc.b + (1 - tc.b) * 0.88)), borderColor: borderInk, borderWidth: 1 });
+          pg.drawText("TAX INVOICE", { x: 40, y: height - 62, size: 22, font: fBold, color: themeInk });
         } else {
-          pg.drawRectangle({ x: boxStyle === "boxed" ? 24 : 0, y: height - 92, width: boxStyle === "boxed" ? width - 48 : width, height: boxStyle === "boxed" ? 68 : 92, color: rgb(0.06, 0.09, 0.16) });
-          pg.drawText("INVOICE", { x: 40, y: height - 62, size: 26, font: fBold, color: rgb(1, 1, 1) });
+          pg.drawRectangle({ x: boxStyle === "minimal" ? 0 : 29, y: height - 92, width: boxStyle === "minimal" ? width : width - 58, height: boxStyle === "minimal" ? 92 : 63, color: themeInk });
+          pg.drawText(boxStyle === "double-box" ? "TAX INVOICE" : "INVOICE", { x: 40, y: height - 62, size: 24, font: fBold, color: rgb(1, 1, 1) });
         }
         const metaCol = boxStyle === "ledger" ? ink : rgb(0.96, 0.62, 0.04);
-        pg.drawText(ctx.body.querySelector("#ivNum").value, { x: width - 155, y: height - 50, size: 12, font: fBold, color: metaCol });
-        pg.drawText(`Date: ${ctx.body.querySelector("#ivDate").value}`, { x: width - 155, y: height - 68, size: 10, font: fReg, color: boxStyle === "ledger" ? ink : rgb(0.88, 0.9, 0.94) });
+        pg.drawText(ctx.body.querySelector("#ivNum").value, { x: width - 165, y: height - 50, size: 12, font: fBold, color: metaCol });
+        pg.drawText(`Date: ${ctx.body.querySelector("#ivDate").value}`, { x: width - 165, y: height - 68, size: 10, font: fReg, color: boxStyle === "ledger" ? ink : rgb(0.88, 0.9, 0.94) });
 
         let y = height - 116;
         if (boxStyle !== "minimal") {
-          pg.drawRectangle({ x: 36, y: y - 42, width: 256, height: 54, borderColor: borderInk, borderWidth: 0.9 });
-          pg.drawRectangle({ x: 292, y: y - 42, width: width - 328, height: 54, borderColor: borderInk, borderWidth: 0.9 });
+          pg.drawRectangle({ x: 36, y: y - 42, width: (width - 72) / 2, height: 54, borderColor: borderInk, borderWidth: 0.9 });
+          pg.drawRectangle({ x: 36 + (width - 72) / 2, y: y - 42, width: (width - 72) / 2, height: 54, borderColor: borderInk, borderWidth: 0.9 });
         }
         pg.drawText("FROM:", { x: 44, y: y - 2, size: 8.5, font: fBold, color: rgb(0.4, 0.45, 0.52) });
-        pg.drawText("BILL TO:", { x: 300, y: y - 2, size: 8.5, font: fBold, color: rgb(0.4, 0.45, 0.52) });
+        pg.drawText("BILL TO:", { x: 44 + (width - 72) / 2, y: y - 2, size: 8.5, font: fBold, color: rgb(0.4, 0.45, 0.52) });
         pg.drawText(ctx.body.querySelector("#ivFrom").value, { x: 44, y: y - 18, size: 12, font: fBold, color: ink });
         if (gstin) pg.drawText(`GSTIN: ${gstin}`, { x: 44, y: y - 34, size: 8.5, font: fReg, color: rgb(0.35, 0.4, 0.48) });
-        pg.drawText(ctx.body.querySelector("#ivTo").value, { x: 300, y: y - 18, size: 12, font: fBold, color: ink });
+        pg.drawText(ctx.body.querySelector("#ivTo").value, { x: 44 + (width - 72) / 2, y: y - 18, size: 12, font: fBold, color: ink });
 
         y -= 68;
         const tableLeft = 36, tableW = width - 72;
-        const colX = [tableLeft, 330, 395, 470, tableLeft + tableW];
+        const colX = [tableLeft, tableLeft + tableW * 0.56, tableLeft + tableW * 0.69, tableLeft + tableW * 0.84, tableLeft + tableW];
         const headerH = 24;
         const rowH = 22;
-        const minRows = boxStyle === "minimal" ? rows.length : Math.max(rows.length, 8);
+        const minRows = boxStyle === "minimal" ? rows.length : Math.max(rows.length, 9);
 
         pg.drawRectangle({ x: tableLeft, y: y - headerH, width: tableW, height: headerH, color: rgb(0.92, 0.94, 0.97), borderColor: boxStyle !== "minimal" ? borderInk : undefined, borderWidth: boxStyle !== "minimal" ? 1 : 0 });
         pg.drawText("Description", { x: colX[0] + 8, y: y - 16, size: 9.5, font: fBold });
@@ -2190,9 +2430,9 @@
         for (let i = 0; i < minRows; i++) {
           const r = rows[i];
           if (boxStyle !== "minimal") {
-            pg.drawRectangle({ x: tableLeft, y: y - rowH, width: tableW, height: rowH, borderColor: rgb(0.65, 0.72, 0.8), borderWidth: 0.65 });
+            pg.drawRectangle({ x: tableLeft, y: y - rowH, width: tableW, height: rowH, borderColor: borderInk, borderWidth: 0.55 });
             for (let c = 1; c < colX.length - 1; c++) {
-              pg.drawLine({ start: { x: colX[c], y }, end: { x: colX[c], y: y - rowH }, thickness: 0.65, color: rgb(0.65, 0.72, 0.8) });
+              pg.drawLine({ start: { x: colX[c], y }, end: { x: colX[c], y: y - rowH }, thickness: 0.55, color: borderInk });
             }
           }
           if (r) {
@@ -2205,25 +2445,36 @@
         }
         if (boxStyle !== "minimal") {
           for (let c = 1; c < colX.length - 1; c++) {
-            pg.drawLine({ start: { x: colX[c], y: y + minRows * rowH + headerH }, end: { x: colX[c], y: y + minRows * rowH }, thickness: 0.65, color: rgb(0.65, 0.72, 0.8) });
+            pg.drawLine({ start: { x: colX[c], y: y + minRows * rowH + headerH }, end: { x: colX[c], y: y + minRows * rowH }, thickness: 0.55, color: borderInk });
           }
         }
 
         y -= 14;
+        const totH = t.disc > 0 ? 80 : 66;
         if (boxStyle !== "minimal") {
-          pg.drawRectangle({ x: 330, y: y - 62, width: width - 366, height: 68, borderColor: borderInk, borderWidth: 0.9, color: rgb(0.98, 0.99, 1) });
+          pg.drawRectangle({ x: width - 252, y: y - totH, width: 216, height: totH + 6, borderColor: borderInk, borderWidth: 0.9, color: rgb(0.98, 0.99, 1) });
         }
-        pg.drawText(`Subtotal: ${t.cur} ${t.sub.toFixed(2)}`, { x: 342, y: y - 14, size: 10, font: fReg });
-        pg.drawText(`Tax (${t.taxPct}%): ${t.cur} ${t.tax.toFixed(2)}`, { x: 342, y: y - 31, size: 10, font: fReg });
-        pg.drawText(`TOTAL: ${t.cur} ${t.total.toFixed(2)}`, { x: 342, y: y - 52, size: 12.5, font: fBold, color: rgb(0.06, 0.54, 0.28) });
+        let ty = y - 14;
+        pg.drawText(`Subtotal: ${t.cur} ${t.sub.toFixed(2)}`, { x: width - 240, y: ty, size: 10, font: fReg });
+        ty -= 16;
+        if (t.disc > 0) { pg.drawText(`Discount (${t.discPct}%): -${t.cur} ${t.disc.toFixed(2)}`, { x: width - 240, y: ty, size: 9.5, font: fReg }); ty -= 16; }
+        pg.drawText(`Tax (${t.taxPct}%): ${t.cur} ${t.tax.toFixed(2)}`, { x: width - 240, y: ty, size: 10, font: fReg });
+        ty -= 20;
+        pg.drawText(`TOTAL: ${t.cur} ${t.total.toFixed(2)}`, { x: width - 240, y: ty, size: 12.5, font: fBold, color: rgb(0.06, 0.54, 0.28) });
 
         if (showSign) {
-          pg.drawRectangle({ x: width - 216, y: 52, width: 180, height: 66, borderColor: borderInk, borderWidth: 0.8 });
-          pg.drawText("Authorized Signatory", { x: width - 178, y: 60, size: 9, font: fBold, color: rgb(0.35, 0.4, 0.48) });
+          pg.drawRectangle({ x: width - 216, y: 46, width: 180, height: 64, borderColor: borderInk, borderWidth: 0.85 });
+          pg.drawText("Authorized Signatory", { x: width - 178, y: 55, size: 9, font: fBold, color: rgb(0.35, 0.4, 0.48) });
         }
 
         const notes = ctx.body.querySelector("#ivNotes").value;
-        if (notes) pg.drawText(notes.slice(0, 72), { x: 38, y: 60, size: 9.5, font: fReg, color: rgb(0.4, 0.45, 0.52) });
+        if (notes) {
+          if (showNotesBox && boxStyle !== "minimal") {
+            pg.drawRectangle({ x: 36, y: 46, width: width - 264, height: 64, borderColor: borderInk, borderWidth: 0.75 });
+            pg.drawText("NOTES / PAYMENT INFO", { x: 44, y: 96, size: 7.5, font: fBold, color: rgb(0.4, 0.45, 0.52) });
+          }
+          wrapLines(notes, 42).slice(0, 3).forEach((ln, li) => pg.drawText(ln, { x: 44, y: 80 - li * 13, size: 9, font: fReg, color: rgb(0.35, 0.4, 0.48) }));
+        }
 
         const out = await doc.save();
         downloadBytes(out, `${ctx.body.querySelector("#ivNum").value || "invoice"}.pdf`);
@@ -2236,41 +2487,40 @@
 
   /* =====================================================================
      11. TEXT / MARKDOWN / CSV / JSON / HTML / NOTEBOOK TO PDF
+     (All now include full Line & Box Paper Studio options!)
      ===================================================================== */
   function mountDocCreator(tool, ctx) {
     if (tool.id === "notebook-paper-pdf") {
       ctx.body.innerHTML = `
-        <div class="form-grid">
-          <div class="field-group"><label>Paper Style</label><select id="nbStyle" class="ctrl-select"><option value="ruled">Ruled Notebook</option><option value="grid">Graph Grid</option><option value="dots">Dot Grid</option></select></div>
-          <div class="field-group"><label>Page Size</label><select id="nbSize" class="ctrl-select"><option>A4</option><option>Letter</option><option>A5</option></select></div>
-          <div class="field-group"><label>Spacing (pt)</label><input id="nbSpace" type="number" min="12" max="40" value="22" class="ctrl-input" /></div>
-          <div class="field-group"><label>Pages</label><input id="nbPages" type="number" min="1" max="50" value="5" class="ctrl-input" /></div>
+        <div class="form-grid" style="margin-bottom:8px">
+          <div class="field-group"><label>Sheet Title (optional)</label><input id="nbTitle" class="ctrl-input" value="Notebook Sheet" /></div>
+          <div class="field-group"><label>Number of Pages</label><input id="nbPages" type="number" min="1" max="100" value="5" class="ctrl-input" /></div>
         </div>
-        <div class="studio-footer"><div class="studio-status">Generate crisp printable sheets instantly.</div><button type="button" class="btn-primary-green" id="nbBtn">⚙️ Generate Paper PDF</button></div>
+        ${paperStyleControlsHtml("nb", { style: "ruled-boxed", color: "#2563eb", headerFill: "#dbeafe", spacing: 22, showFont: false, redMargin: true, headerBox: true, showSign: true })}
+        <div class="studio-footer"><div class="studio-status" id="nbStatus">Generate crisp printable ruled, grid, dot, or boxed sheets.</div><button type="button" class="btn-primary-green" id="nbBtn">⚙️ Generate Paper PDF</button></div>
       `;
+      bindPaperStyleSwatches(ctx.body);
       ctx.body.querySelector("#nbBtn").addEventListener("click", async () => {
-        const { PDFDocument, rgb } = ensurePdfLib();
-        const doc = await PDFDocument.create();
-        const style = ctx.body.querySelector("#nbStyle").value;
-        const sz = PAGE_SIZES[ctx.body.querySelector("#nbSize").value] || PAGE_SIZES.A4;
-        const sp = Math.max(12, Number(ctx.body.querySelector("#nbSpace").value) || 22);
-        const count = Math.max(1, Math.min(50, Number(ctx.body.querySelector("#nbPages").value) || 5));
-        for (let p = 0; p < count; p++) {
-          const pg = doc.addPage(sz);
-          const [w, h] = sz;
-          if (style === "ruled") {
-            for (let y = h - 60; y >= 40; y -= sp) pg.drawLine({ start: { x: 36, y }, end: { x: w - 36, y }, thickness: 0.6, color: rgb(0.75, 0.82, 0.92) });
-            pg.drawLine({ start: { x: 64, y: 30 }, end: { x: 64, y: h - 30 }, thickness: 0.9, color: rgb(0.92, 0.6, 0.6) });
-          } else if (style === "grid") {
-            for (let x = 24; x <= w - 24; x += sp) pg.drawLine({ start: { x, y: 24 }, end: { x, y: h - 24 }, thickness: 0.45, color: rgb(0.78, 0.86, 0.9) });
-            for (let y = 24; y <= h - 24; y += sp) pg.drawLine({ start: { x: 24, y }, end: { x: w - 24, y }, thickness: 0.45, color: rgb(0.78, 0.86, 0.9) });
-          } else {
-            for (let x = 28; x <= w - 28; x += sp) {
-              for (let y = 28; y <= h - 28; y += sp) pg.drawCircle({ x, y, size: 1.1, color: rgb(0.65, 0.72, 0.8) });
-            }
+        try {
+          const { PDFDocument, StandardFonts, rgb } = ensurePdfLib();
+          const doc = await PDFDocument.create();
+          const fBold = await doc.embedFont(StandardFonts.HelveticaBold);
+          const fReg = await doc.embedFont(StandardFonts.Helvetica);
+          const opts = readPaperStyle(ctx.body, "nb");
+          const sz = PAGE_SIZES[opts.pageSize] || PAGE_SIZES.A4;
+          const title = ctx.body.querySelector("#nbTitle").value.trim() || "Notebook Sheet";
+          const count = Math.max(1, Math.min(100, Number(ctx.body.querySelector("#nbPages").value) || 5));
+          const sanitize = (str) => String(str || "").replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, "?");
+          for (let p = 0; p < count; p++) {
+            const pg = doc.addPage(sz);
+            drawPaperPageStyle(pg, opts, rgb, title, fBold, fReg, p, count, sanitize);
           }
+          const out = await doc.save({ useObjectStreams: true });
+          downloadBytes(out, `${opts.style}-paper.pdf`);
+          setStatus(ctx.body.querySelector("#nbStatus"), `Generated ${count} page(s) (${fmtSize(out.length)})!`, "success");
+        } catch (err) {
+          setStatus(ctx.body.querySelector("#nbStatus"), err.message || "Generation failed.", "error");
         }
-        downloadBytes(await doc.save(), `${style}-paper.pdf`);
       });
       return;
     }
@@ -2282,13 +2532,14 @@
       : tool.id === "markdown-to-pdf"
       ? "# Project Notes\n\n## Highlights\n- Built with PDFFoxTools\n- **100% private** browser processing\n- Export clean A4 PDFs\n\nWrite Markdown text here."
       : tool.id === "html-to-pdf"
-      ? "<h2>Hello from PDFFoxTools</h2>\n<p>Edit this HTML and click <strong>Create PDF</strong> to print/save cleanly.</p>"
+      ? "<h2>Hello from PDFFoxTools</h2>\n<p>Edit this HTML and click <strong>Print / Save PDF</strong> to export cleanly.</p>"
       : tool.id === "rtf-to-pdf"
       ? "{\\rtf1\\ansi\\deff0 {\\fonttbl {\\f0 Arial;}} Hello from PDFFoxTools!\\par This RTF text will be cleaned before exporting to PDF.}"
       : tool.id === "eml-to-pdf"
       ? "From: sender@example.com\nTo: receiver@example.com\nSubject: Sample Invoice Email\nDate: Fri, 25 Dec 2026 10:00:00 +0530\n\nHello,\n\nPlease find the invoice details attached below.\nThank you!"
       : "Write or paste your document text here...";
 
+    const defaultStyle = (tool.id === "csv-to-pdf" || tool.id === "json-to-pdf") ? "boxed" : "ruled-boxed";
     const showHtmlPreview = tool.id === "html-to-pdf";
     ctx.body.innerHTML = `
       <div class="field-group" style="margin-bottom:10px">
@@ -2299,10 +2550,11 @@
         <label>Content (or upload a file above)</label>
         <textarea id="dcArea" class="ctrl-textarea" rows="8">${esc(sample)}</textarea>
       </div>
+      ${paperStyleControlsHtml("dc", { style: defaultStyle, color: "#2563eb", headerFill: "#dbeafe", spacing: 18, headerBox: true, showSign: true })}
       ${showHtmlPreview ? `
         <div class="live-preview-box" style="margin-top:12px">
-          <div class="live-preview-label">Sandboxed Live HTML Preview</div>
-          <iframe id="dcHtmlPrev" sandbox="" title="HTML Preview" style="width:100%;height:190px;border:1px solid var(--border);border-radius:6px;background:#fff"></iframe>
+          <div class="live-preview-label">Sandboxed Live HTML Preview (with Line / Box Style)</div>
+          <iframe id="dcHtmlPrev" sandbox="" title="HTML Preview" style="width:100%;height:220px;border:1px solid var(--border);border-radius:6px;background:#fff"></iframe>
         </div>
       ` : ""}
       <div class="studio-footer">
@@ -2310,15 +2562,40 @@
         <button type="button" class="btn-primary-green" id="dcBtn">⚙️ ${showHtmlPreview ? "Print / Save PDF" : "Create PDF"}</button>
       </div>
     `;
+    bindPaperStyleSwatches(ctx.body);
     const area = ctx.body.querySelector("#dcArea");
     const statusEl = ctx.body.querySelector("#dcStatus");
     const htmlPrevFrame = ctx.body.querySelector("#dcHtmlPrev");
+
+    function buildHtmlPrintCss(opts) {
+      const c = opts.color;
+      const baseBg = opts.bgColor || "#ffffff";
+      let bg = baseBg, border = "none", outline = "none";
+      if (opts.style === "boxed" || opts.style === "ruled-boxed" || opts.style === "grid-boxed") border = `${Math.max(1, opts.thick * 1.4)}px solid ${c}`;
+      if (opts.style === "double-box") { border = `${Math.max(1.5, opts.thick * 1.6)}px solid ${c}`; outline = `1px solid ${c}`; }
+      if (opts.style === "ruled" || opts.style === "ruled-boxed") bg = `repeating-linear-gradient(to bottom, ${baseBg}, ${baseBg} ${opts.spacing - 1}px, ${c}55 ${opts.spacing}px)`;
+      if (opts.style === "grid" || opts.style === "grid-boxed") bg = `linear-gradient(to right, ${c}44 1px, transparent 1px), linear-gradient(to bottom, ${c}44 1px, transparent 1px), ${baseBg}`;
+      if (opts.style === "dots") bg = `radial-gradient(${c}77 1.2px, ${baseBg} 1.2px)`;
+      const bgSize = (opts.style === "grid" || opts.style === "grid-boxed" || opts.style === "dots") ? `background-size:${opts.spacing}px ${opts.spacing}px;` : "";
+      const marginRule = opts.redMargin ? `border-left:2px solid #e11d48;padding-left:16px;` : "";
+      return `body{font-family:Arial,sans-serif;font-size:${opts.fontSize}pt;margin:${opts.margin}px;color:${opts.textColor};line-height:1.55;background:${bg};${bgSize}border:${border};${outline !== "none" ? `outline:${outline};outline-offset:-6px;` : ""}padding:18px;min-height:92vh;box-sizing:border-box}@media print{body{margin:12px}} .hdr-box{border:1px solid ${c};background:${opts.headerFill};color:${c};padding:8px 12px;margin-bottom:14px;font-weight:700} .inner{${marginRule}} .sig-box{margin-top:28px;margin-left:auto;width:180px;height:54px;border:1px solid ${c};background:#fff;padding:6px;text-align:center;font-size:9pt;color:${c}}`;
+    }
+
     if (htmlPrevFrame) {
       const syncHtml = () => {
-        htmlPrevFrame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;padding:14px;color:#0f172a;line-height:1.5}</style></head><body>${area.value}</body></html>`;
+        const opts = readPaperStyle(ctx.body, "dc");
+        const title = ctx.body.querySelector("#dcTitle").value || "Document";
+        const hdr = opts.headerBox ? `<div class="hdr-box">${esc(title)}</div>` : "";
+        const sig = opts.signBox ? `<div class="sig-box">Authorized Signatory</div>` : "";
+        htmlPrevFrame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><style>${buildHtmlPrintCss(opts)}</style></head><body>${hdr}<div class="inner">${area.value}</div>${sig}</body></html>`;
       };
       syncHtml();
       area.addEventListener("input", syncHtml);
+      ctx.body.querySelector("#dcTitle").addEventListener("input", syncHtml);
+      ["dcStyle","dcSize","dcColor","dcBgCol","dcHdrFill","dcTextCol","dcThick","dcSpace","dcMargin","dcFontSize","dcRedMargin","dcHeaderBox","dcPageNum","dcSignBox"].forEach((k) => {
+        const el = ctx.body.querySelector("#" + k);
+        if (el) { el.addEventListener("input", syncHtml); el.addEventListener("change", syncHtml); }
+      });
     }
 
     function parseCsvRows(raw) {
@@ -2404,10 +2681,13 @@
     ctx.body.querySelector("#dcBtn").addEventListener("click", async () => {
       try {
         const title = ctx.body.querySelector("#dcTitle").value || "Document";
+        const opts = readPaperStyle(ctx.body, "dc");
         if (tool.id === "html-to-pdf") {
           const w = window.open("", "_blank");
           if (!w) { setStatus(statusEl, "Popup blocked — allow popups for this site to print HTML to PDF.", "error"); return; }
-          w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#0f172a;line-height:1.55}@media print{body{padding:0}}</style></head><body>${area.value}</body></html>`);
+          const hdr = opts.headerBox ? `<div class="hdr-box">${esc(title)}</div>` : "";
+          const sig = opts.signBox ? `<div class="sig-box">Authorized Signatory</div>` : "";
+          w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${buildHtmlPrintCss(opts)}</style></head><body>${hdr}<div class="inner">${area.value}</div>${sig}</body></html>`);
           w.document.close();
           w.focus();
           setTimeout(() => w.print(), 250);
@@ -2420,63 +2700,74 @@
         const fReg = await doc.embedFont(StandardFonts.Helvetica);
         const fBold = await doc.embedFont(StandardFonts.HelveticaBold);
         const fMono = await doc.embedFont(StandardFonts.Courier);
-        const [pw, ph] = PAGE_SIZES.A4;
+        const pgSize = PAGE_SIZES[opts.pageSize] || PAGE_SIZES.A4;
         const sanitize = (str) => String(str || "").replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, "?");
+        const bc = hexToRgb01(opts.color);
+        const borderCol = rgb(bc.r, bc.g, bc.b);
 
         if (tool.id === "csv-to-pdf") {
           const rows = parseCsvRows(area.value);
           if (!rows.length) { setStatus(statusEl, "Enter CSV rows first.", "error"); return; }
           const colCount = Math.max(...rows.map((r) => r.length));
-          const left = 36, availW = pw - 72, colW = availW / Math.max(1, colCount), rowH = 22;
-          let pg = doc.addPage(PAGE_SIZES.A4);
-          pg.drawText(sanitize(title), { x: left, y: ph - 46, size: 15, font: fBold, color: rgb(0.06, 0.09, 0.16) });
-          let y = ph - 74;
+          const rowH = Math.max(18, opts.spacing + 2);
+          let pageIdx = 0;
+          let pg = doc.addPage(pgSize);
+          let areaBox = drawPaperPageStyle(pg, opts, rgb, title, fBold, fReg, pageIdx, 0, sanitize);
+          const left = areaBox.contentLeft, availW = areaBox.contentWidth, colW = availW / Math.max(1, colCount);
+          let y = areaBox.contentTop;
           rows.forEach((r, rIdx) => {
-            if (y < 44) { pg = doc.addPage(PAGE_SIZES.A4); y = ph - 48; }
+            if (y - rowH < areaBox.contentBottom) {
+              pageIdx++;
+              pg = doc.addPage(pgSize);
+              areaBox = drawPaperPageStyle(pg, opts, rgb, title, fBold, fReg, pageIdx, 0, sanitize);
+              y = areaBox.contentTop;
+            }
             const isHead = rIdx === 0;
-            pg.drawRectangle({ x: left, y: y - rowH, width: availW, height: rowH, color: isHead ? rgb(0.91, 0.94, 0.98) : undefined, borderColor: rgb(0.7, 0.76, 0.84), borderWidth: 0.6 });
+            pg.drawRectangle({ x: left, y: y - rowH, width: availW, height: rowH, color: isHead ? rgb(0.91, 0.94, 0.98) : rgb(1, 1, 1), borderColor: borderCol, borderWidth: Math.max(0.5, opts.thick * 0.7) });
             for (let c = 0; c < colCount; c++) {
               const x = left + c * colW;
-              if (c > 0) pg.drawLine({ start: { x, y }, end: { x, y: y - rowH }, thickness: 0.5, color: rgb(0.75, 0.8, 0.86) });
-              const maxChars = Math.max(6, Math.floor((colW - 8) / 5.2));
-              pg.drawText(sanitize((r[c] || "").slice(0, maxChars)), { x: x + 4, y: y - 15, size: 8.5, font: isHead ? fBold : fReg, color: rgb(0.12, 0.16, 0.22) });
+              if (c > 0) pg.drawLine({ start: { x, y }, end: { x, y: y - rowH }, thickness: Math.max(0.4, opts.thick * 0.6), color: borderCol });
+              const maxChars = Math.max(6, Math.floor((colW - 8) / (opts.fontSize * 0.56)));
+              pg.drawText(sanitize((r[c] || "").slice(0, maxChars)), { x: x + 4, y: y - rowH + 6, size: Math.min(11, opts.fontSize - 1), font: isHead ? fBold : fReg, color: isHead ? areaBox.borderRgb : areaBox.textRgb });
             }
             y -= rowH;
           });
-          downloadBytes(await doc.save(), `${title}.pdf`);
-          setStatus(statusEl, `Table PDF exported (${rows.length} rows)!`, "success");
+          downloadBytes(await doc.save({ useObjectStreams: true }), `${title}.pdf`);
+          setStatus(statusEl, `Table PDF exported (${rows.length} rows, ${opts.style})!`, "success");
           return;
         }
 
         if (tool.id === "markdown-to-pdf") {
-          let pg = doc.addPage(PAGE_SIZES.A4);
-          pg.drawText(sanitize(title), { x: 42, y: ph - 48, size: 16, font: fBold, color: rgb(0.06, 0.09, 0.16) });
-          let y = ph - 78;
+          let pageIdx = 0;
+          let pg = doc.addPage(pgSize);
+          let areaBox = drawPaperPageStyle(pg, opts, rgb, title, fBold, fReg, pageIdx, 0, sanitize);
+          let y = areaBox.contentTop;
           area.value.replace(/\r/g, "").split("\n").forEach((rawLine) => {
             const trimmed = rawLine.trim();
-            if (!trimmed) { y -= 10; return; }
+            if (!trimmed) { y -= opts.spacing * 0.55; return; }
             if (/^---+$/.test(trimmed)) {
-              if (y < 48) { pg = doc.addPage(PAGE_SIZES.A4); y = ph - 48; }
-              pg.drawLine({ start: { x: 42, y: y + 4 }, end: { x: pw - 42, y: y + 4 }, thickness: 0.7, color: rgb(0.75, 0.8, 0.86) });
-              y -= 14;
+              if (y < areaBox.contentBottom + 10) { pageIdx++; pg = doc.addPage(pgSize); areaBox = drawPaperPageStyle(pg, opts, rgb, title, fBold, fReg, pageIdx, 0, sanitize); y = areaBox.contentTop; }
+              pg.drawLine({ start: { x: areaBox.contentLeft, y: y + 4 }, end: { x: areaBox.contentLeft + areaBox.contentWidth, y: y + 4 }, thickness: Math.max(0.6, opts.thick * 0.8), color: borderCol });
+              y -= opts.spacing;
               return;
             }
             const hMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
             const isBullet = /^[-*]\s+/.test(trimmed);
             let txt = hMatch ? hMatch[2] : isBullet ? "• " + trimmed.replace(/^[-*]\s+/, "") : trimmed;
             txt = txt.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\*([^*]+)\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1 ($2)");
-            const sz = hMatch ? (hMatch[1].length === 1 ? 15 : hMatch[1].length === 2 ? 13 : 11.5) : 10.5;
+            const sz = hMatch ? (hMatch[1].length === 1 ? opts.fontSize + 4.5 : hMatch[1].length === 2 ? opts.fontSize + 2.5 : opts.fontSize + 1) : opts.fontSize;
             const useFont = hMatch ? fBold : fReg;
-            const wrapped = wrapLines(sanitize(txt), hMatch ? 66 : 84);
+            const maxChars = Math.max(24, Math.floor(areaBox.contentWidth / (sz * 0.54)));
+            const wrapped = wrapLines(sanitize(txt), maxChars);
             if (hMatch) y -= 4;
             wrapped.forEach((ln) => {
-              if (y < 44) { pg = doc.addPage(PAGE_SIZES.A4); y = ph - 48; }
-              pg.drawText(ln, { x: isBullet ? 52 : 42, y, size: sz, font: useFont, color: rgb(0.12, 0.16, 0.22) });
-              y -= sz + 5;
+              if (y < areaBox.contentBottom) { pageIdx++; pg = doc.addPage(pgSize); areaBox = drawPaperPageStyle(pg, opts, rgb, title, fBold, fReg, pageIdx, 0, sanitize); y = areaBox.contentTop; }
+              pg.drawText(ln, { x: isBullet ? areaBox.contentLeft + 10 : areaBox.contentLeft, y, size: sz, font: useFont, color: hMatch ? areaBox.borderRgb : areaBox.textRgb });
+              y -= Math.max(opts.spacing, sz + 5);
             });
           });
-          downloadBytes(await doc.save(), `${title}.pdf`);
-          setStatus(statusEl, "Markdown PDF exported!", "success");
+          downloadBytes(await doc.save({ useObjectStreams: true }), `${title}.pdf`);
+          setStatus(statusEl, `Markdown PDF exported (${opts.style})!`, "success");
           return;
         }
 
@@ -2491,17 +2782,25 @@
           text = parseEml(text);
         }
 
-        const lines = wrapLines(sanitize(text), isMono ? 76 : 86);
-        let pg = doc.addPage(PAGE_SIZES.A4);
-        pg.drawText(sanitize(title), { x: 42, y: ph - 48, size: 16, font: fBold, color: rgb(0.06, 0.09, 0.16) });
-        let y = ph - 78;
+        let pageIdx = 0;
+        let pg = doc.addPage(pgSize);
+        let areaBox = drawPaperPageStyle(pg, opts, rgb, title, fBold, fReg, pageIdx, 0, sanitize);
+        const charW = isMono ? opts.fontSize * 0.62 : opts.fontSize * 0.52;
+        const maxChars = Math.max(24, Math.floor(areaBox.contentWidth / charW));
+        const lines = wrapLines(sanitize(text), maxChars);
+        let y = areaBox.contentTop;
         for (const ln of lines) {
-          if (y < 44) { pg = doc.addPage(PAGE_SIZES.A4); y = ph - 48; }
-          pg.drawText(ln, { x: 42, y, size: isMono ? 9.5 : 10.5, font, color: rgb(0.15, 0.18, 0.24) });
-          y -= 15;
+          if (y < areaBox.contentBottom) {
+            pageIdx++;
+            pg = doc.addPage(pgSize);
+            areaBox = drawPaperPageStyle(pg, opts, rgb, title, fBold, fReg, pageIdx, 0, sanitize);
+            y = areaBox.contentTop;
+          }
+          pg.drawText(ln, { x: areaBox.contentLeft, y, size: opts.fontSize, font, color: areaBox.textRgb });
+          y -= opts.spacing;
         }
-        downloadBytes(await doc.save(), `${title}.pdf`);
-        setStatus(statusEl, "PDF exported!", "success");
+        downloadBytes(await doc.save({ useObjectStreams: true }), `${title}.pdf`);
+        setStatus(statusEl, `PDF exported (${opts.style}, ${opts.pageSize})!`, "success");
       } catch (err) {
         setStatus(statusEl, err.message, "error");
       }
@@ -2518,6 +2817,9 @@
         <div class="field-group"><label>Size (pt)</label><input id="qrSize" type="number" min="40" max="220" value="90" class="ctrl-input" /></div>
         <div class="field-group"><label>Corner Position</label><select id="qrPos" class="ctrl-select"><option value="br">Bottom Right</option><option value="bl">Bottom Left</option><option value="tr">Top Right</option><option value="tl">Top Left</option></select></div>
         <div class="field-group"><label>Apply to</label><select id="qrScope" class="ctrl-select"><option value="first">First Page Only</option><option value="all">All Pages</option></select></div>
+        <div class="field-group"><label>Stamp Box Style</label><select id="qrBoxStyle" class="ctrl-select"><option value="plain">Plain QR</option><option value="boxed" selected>Single Box Frame + Label</option><option value="double-box">Double Frame Badge</option></select></div>
+        <div class="field-group"><label>Box / Frame Color</label><input id="qrBoxCol" type="color" value="#1e293b" class="ctrl-color" style="width:100%;height:34px" /></div>
+        <div class="field-group"><label>Label Caption (optional)</label><input id="qrCaption" class="ctrl-input" value="Scan to Verify" /></div>
       </div>
       <div id="qrPreview" style="margin:8px 0"></div>
       <div class="studio-footer">
@@ -2532,17 +2834,35 @@
     function buildQrCanvas(txt) {
       prevEl.innerHTML = "";
       if (!window.QRCode) return null;
+      const bs = ctx.body.querySelector("#qrBoxStyle")?.value || "boxed";
+      const bc = ctx.body.querySelector("#qrBoxCol")?.value || "#1e293b";
+      const cap = (ctx.body.querySelector("#qrCaption")?.value || "").trim();
       const box = document.createElement("div");
       box.style.display = "inline-block";
-      box.style.padding = "6px";
+      box.style.padding = bs === "plain" ? "4px" : "8px";
       box.style.background = "#ffffff";
       box.style.borderRadius = "6px";
+      box.style.textAlign = "center";
+      if (bs === "boxed") box.style.border = `2px solid ${bc}`;
+      if (bs === "double-box") { box.style.border = `2px solid ${bc}`; box.style.outline = `1px solid ${bc}`; box.style.outlineOffset = "-5px"; }
       prevEl.appendChild(box);
       new window.QRCode(box, { text: txt || "PDFFoxTools", width: 96, height: 96 });
+      if (bs !== "plain" && cap) {
+        const lbl = document.createElement("div");
+        lbl.textContent = cap;
+        lbl.style.fontSize = "11px";
+        lbl.style.fontWeight = "700";
+        lbl.style.color = bc;
+        lbl.style.marginTop = "4px";
+        box.appendChild(lbl);
+      }
       return box.querySelector("canvas");
     }
     buildQrCanvas(ctx.body.querySelector("#qrText").value);
-    ctx.body.querySelector("#qrText").addEventListener("input", (e) => buildQrCanvas(e.target.value));
+    ["qrText", "qrBoxStyle", "qrBoxCol", "qrCaption"].forEach((k) => {
+      const el = ctx.body.querySelector("#" + k);
+      if (el) { el.addEventListener("input", () => buildQrCanvas(ctx.body.querySelector("#qrText").value)); el.addEventListener("change", () => buildQrCanvas(ctx.body.querySelector("#qrText").value)); }
+    });
 
     wireFilePicker(tool, ctx, (files) => {
       file = files[0] || null;
@@ -2554,18 +2874,35 @@
       try {
         const c = buildQrCanvas(ctx.body.querySelector("#qrText").value);
         if (!c) throw new Error("QR library still loading.");
-        const { PDFDocument } = ensurePdfLib();
+        const { PDFDocument, StandardFonts, rgb } = ensurePdfLib();
         const doc = await PDFDocument.load(await readBytes(file), { ignoreEncryption: true });
+        const fBold = await doc.embedFont(StandardFonts.HelveticaBold);
         const img = await doc.embedPng(c.toDataURL("image/png"));
         const sz = Number(ctx.body.querySelector("#qrSize").value) || 90;
         const pos = ctx.body.querySelector("#qrPos").value;
         const scope = ctx.body.querySelector("#qrScope").value;
+        const bs = ctx.body.querySelector("#qrBoxStyle")?.value || "boxed";
+        const bc01 = hexToRgb01(ctx.body.querySelector("#qrBoxCol")?.value || "#1e293b");
+        const bc = rgb(bc01.r, bc01.g, bc01.b);
+        const cap = (ctx.body.querySelector("#qrCaption")?.value || "").trim();
+        const pad = bs === "plain" ? 0 : 8;
+        const capH = bs !== "plain" && cap ? 14 : 0;
         const pages = scope === "all" ? doc.getPages() : [doc.getPage(0)];
         pages.forEach((pg) => {
           const { width, height } = pg.getSize();
-          const x = pos.endsWith("r") ? width - sz - 24 : 24;
-          const y = pos.startsWith("t") ? height - sz - 24 : 24;
-          pg.drawImage(img, { x, y, width: sz, height: sz });
+          const bw = sz + pad * 2, bh = sz + pad * 2 + capH;
+          const bx = pos.endsWith("r") ? width - bw - 20 : 20;
+          const by = pos.startsWith("t") ? height - bh - 20 : 20;
+          if (bs !== "plain") {
+            pg.drawRectangle({ x: bx, y: by, width: bw, height: bh, color: rgb(1, 1, 1), borderColor: bc, borderWidth: 1.4 });
+            if (bs === "double-box") {
+              pg.drawRectangle({ x: bx + 3, y: by + 3, width: bw - 6, height: bh - 6, borderColor: bc, borderWidth: 0.7 });
+            }
+          }
+          pg.drawImage(img, { x: bx + pad, y: by + pad + capH, width: sz, height: sz });
+          if (bs !== "plain" && cap) {
+            pg.drawText(cap.slice(0, 26), { x: bx + pad, y: by + 6, size: 8, font: fBold, color: bc });
+          }
         });
         downloadBytes(await doc.save(), `${baseName(file.name)}-qr.pdf`);
         setStatus(statusEl, "QR code stamped & PDF downloaded!", "success");
@@ -4087,8 +4424,21 @@
         <div class="pp-layout">
           <div class="pp-controls">
             <div class="form-grid">
-              <div class="field-group"><label>Card Size</label><select id="cdSize" class="ctrl-select"><option value="700,480">Greeting Card</option><option value="700,400">Business Card</option><option value="600,600">Square Card</option></select></div>
+              <div class="field-group"><label>Card Size</label><select id="cdSize" class="ctrl-select"><option value="700,480">Greeting Card</option><option value="700,400">Business Card</option><option value="600,600">Square Card</option><option value="840,595">A5 Landscape</option></select></div>
+              <div class="field-group"><label>Box / Line Frame Style</label>
+                <select id="cdFrame" class="ctrl-select">
+                  <option value="solid" selected>Solid Box Frame</option>
+                  <option value="double">Double Line Box</option>
+                  <option value="dashed">Dashed Border Box</option>
+                  <option value="ruled">Ruled Lines Card + Box</option>
+                  <option value="corners">Corner Brackets Frame</option>
+                  <option value="minimal">Clean Minimal (No Box)</option>
+                </select>
+              </div>
+              <div class="field-group"><label>Font Style</label><select id="cdFont" class="ctrl-select"><option value="Georgia, serif">Classic Serif</option><option value="Arial, sans-serif">Clean Sans</option><option value="'Courier New', monospace">Typewriter Mono</option></select></div>
+              <div class="field-group"><label>Border Thickness (<span id="cdBwV">10</span> px)</label><input id="cdBw" type="range" min="2" max="24" value="10" /></div>
               <div class="field-group"><label>Card Title</label><input id="cdTitle" class="ctrl-input" value="Happy Birthday!" /></div>
+              <div class="field-group"><label>Sub-header / Date</label><input id="cdSub" class="ctrl-input" placeholder="e.g. 25 Dec 2026" /></div>
               <div class="field-group"><label>Message</label><textarea id="cdMsg" class="ctrl-textarea" rows="3">Wishing you joy, health & success.</textarea></div>
               <div class="field-group"><label>From</label><input id="cdFrom" class="ctrl-input" value="PDFFoxTools" /></div>
               <div class="field-group"><label>Accent / Border Color</label><input id="cdCol" type="color" value="#ea580c" class="ctrl-color" style="width:100%;height:34px" /></div>
@@ -4110,27 +4460,69 @@
       const c = ctx.body.querySelector("#cdC");
       const drawCard = () => {
         const [w, h] = ctx.body.querySelector("#cdSize").value.split(",").map(Number);
+        const frame = ctx.body.querySelector("#cdFrame").value;
+        const fontFam = ctx.body.querySelector("#cdFont").value;
+        const bw = Number(ctx.body.querySelector("#cdBw").value) || 10;
+        ctx.body.querySelector("#cdBwV").textContent = bw;
+        const sub = ctx.body.querySelector("#cdSub").value.trim();
         c.width = w; c.height = h;
         const cc = c.getContext("2d");
         const col = ctx.body.querySelector("#cdCol").value;
         cc.fillStyle = ctx.body.querySelector("#cdBg").value;
         cc.fillRect(0, 0, w, h);
+
+        cc.save();
         cc.strokeStyle = col;
-        cc.lineWidth = 12;
-        cc.strokeRect(20, 20, w - 40, h - 40);
+        if (frame === "solid") {
+          cc.lineWidth = bw;
+          cc.strokeRect(20, 20, w - 40, h - 40);
+        } else if (frame === "double") {
+          cc.lineWidth = Math.max(3, bw * 0.65);
+          cc.strokeRect(18, 18, w - 36, h - 36);
+          cc.lineWidth = Math.max(1.5, bw * 0.25);
+          cc.strokeRect(30, 30, w - 60, h - 60);
+        } else if (frame === "dashed") {
+          cc.lineWidth = Math.max(2, bw * 0.6);
+          cc.setLineDash([16, 10]);
+          cc.strokeRect(22, 22, w - 44, h - 44);
+        } else if (frame === "ruled") {
+          cc.lineWidth = Math.max(3, bw * 0.6);
+          cc.strokeRect(20, 20, w - 40, h - 40);
+          cc.globalAlpha = 0.28;
+          cc.lineWidth = 1.5;
+          for (let ry = Math.round(h * 0.45); ry <= h - 64; ry += 32) {
+            cc.beginPath(); cc.moveTo(46, ry); cc.lineTo(w - 46, ry); cc.stroke();
+          }
+        } else if (frame === "corners") {
+          cc.lineWidth = Math.max(3, bw * 0.75);
+          const L = 46;
+          [[22,22,1,1],[w-22,22,-1,1],[22,h-22,1,-1],[w-22,h-22,-1,-1]].forEach(([x,y,dx,dy]) => {
+            cc.beginPath(); cc.moveTo(x + dx*L, y); cc.lineTo(x, y); cc.lineTo(x, y + dy*L); cc.stroke();
+          });
+        }
+        cc.restore();
+
         cc.textAlign = "center";
+        if (sub) {
+          cc.fillStyle = "#64748b";
+          cc.font = `700 15px ${fontFam}`;
+          cc.fillText(sub, w / 2, h * 0.2);
+        }
         cc.fillStyle = col;
-        cc.font = "800 44px Georgia, serif";
+        cc.font = `800 42px ${fontFam}`;
         cc.fillText(ctx.body.querySelector("#cdTitle").value, w / 2, h * 0.36);
         cc.fillStyle = "#1e293b";
-        cc.font = "500 22px Arial, sans-serif";
+        cc.font = `500 21px ${fontFam}`;
         const msgLines = wrapLines(ctx.body.querySelector("#cdMsg").value, 42);
-        msgLines.slice(0, 3).forEach((ln, idx) => cc.fillText(ln, w / 2, h * 0.54 + idx * 30));
+        msgLines.slice(0, 3).forEach((ln, idx) => cc.fillText(ln, w / 2, h * 0.52 + idx * 32));
         cc.fillStyle = "#475569";
-        cc.font = "700 20px Arial, sans-serif";
-        cc.fillText("— " + ctx.body.querySelector("#cdFrom").value, w / 2, h * 0.8);
+        cc.font = `700 19px ${fontFam}`;
+        cc.fillText("— " + ctx.body.querySelector("#cdFrom").value, w / 2, h * 0.82);
       };
-      ["cdSize","cdTitle","cdMsg","cdFrom","cdCol","cdBg"].forEach((k) => ctx.body.querySelector("#" + k).addEventListener("input", drawCard));
+      ["cdSize","cdFrame","cdFont","cdBw","cdTitle","cdSub","cdMsg","cdFrom","cdCol","cdBg"].forEach((k) => {
+        const el = ctx.body.querySelector("#" + k);
+        if (el) { el.addEventListener("input", drawCard); el.addEventListener("change", drawCard); }
+      });
       drawCard();
       ctx.body.querySelector("#cdJpg").addEventListener("click", async () => {
         downloadBlob(await new Promise((r) => c.toBlob(r, "image/jpeg", 0.94)), "pdffox-card.jpg");
@@ -4147,23 +4539,78 @@
     }
 
     if (id === "validate-e-invoice" || id === "xml-to-pdf") {
-      ctx.body.innerHTML = `<div class="field-group"><label>XML E-Invoice Content</label><textarea id="xmArea" class="ctrl-textarea" rows="8" placeholder="Upload or paste XML invoice here..."></textarea></div><div id="xmOut" class="studio-status" style="margin-top:8px"></div><div class="studio-footer"><div></div><button type="button" class="btn-primary-green" id="xmBtn">${id === "xml-to-pdf" ? "⚙️ Create Invoice PDF" : "✓ Validate XML"}</button></div>`;
+      ctx.body.innerHTML = `
+        <div class="field-group"><label>XML E-Invoice Content</label><textarea id="xmArea" class="ctrl-textarea" rows="8" placeholder="Upload or paste XML invoice here..."></textarea></div>
+        ${paperStyleControlsHtml("xm", { style: "boxed", color: "#2563eb", headerFill: "#dbeafe", spacing: 18, headerBox: true, showSign: id === "xml-to-pdf" })}
+        <div id="xmOut" class="studio-status" style="margin-top:8px"></div>
+        <div id="xmReportBox" style="margin-top:8px"></div>
+        <div class="studio-footer">
+          <div></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${id === "validate-e-invoice" ? `<button type="button" class="btn-secondary" id="xmRepPdf" style="display:none">Download Boxed Report PDF</button>` : ""}
+            <button type="button" class="btn-primary-green" id="xmBtn">${id === "xml-to-pdf" ? "⚙️ Create Invoice PDF" : "✓ Validate XML"}</button>
+          </div>
+        </div>`;
+      bindPaperStyleSwatches(ctx.body);
       const area = ctx.body.querySelector("#xmArea");
       const out = ctx.body.querySelector("#xmOut");
+      const repBox = ctx.body.querySelector("#xmReportBox");
+      const repPdfBtn = ctx.body.querySelector("#xmRepPdf");
+      let lastReportRows = [];
       wireFilePicker(tool, ctx, async (files) => { if (files[0]) area.value = await files[0].text(); });
-      ctx.body.querySelector("#xmBtn").addEventListener("click", async () => {
-        const xmlDoc = new DOMParser().parseFromString(area.value, "application/xml");
-        const err = xmlDoc.querySelector("parsererror");
-        if (err) { setStatus(out, "Invalid XML syntax!", "error"); return; }
-        if (id === "validate-e-invoice") {
-          const tags = ["InvoiceNumber", "Seller", "Buyer", "Total"].filter((t) => !xmlDoc.querySelector(t));
-          setStatus(out, tags.length ? `Valid XML, missing tags: ${tags.join(", ")}` : "Valid E-Invoice XML — all core tags present!", "success");
-          return;
-        }
+
+      async function renderXmlStylePdf(title, rowsList, filename) {
         const { PDFDocument, StandardFonts, rgb } = ensurePdfLib();
         const doc = await PDFDocument.create();
         const fReg = await doc.embedFont(StandardFonts.Helvetica);
         const fBold = await doc.embedFont(StandardFonts.HelveticaBold);
+        const opts = readPaperStyle(ctx.body, "xm");
+        const pgSize = PAGE_SIZES[opts.pageSize] || PAGE_SIZES.A4;
+        const sanitize = (str) => String(str || "").replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, "?");
+        let pageIdx = 0;
+        let pg = doc.addPage(pgSize);
+        let box = drawPaperPageStyle(pg, opts, rgb, title, fBold, fReg, pageIdx, 0, sanitize);
+        let y = box.contentTop;
+        rowsList.forEach((raw) => {
+          wrapLines(sanitize(raw), Math.max(24, Math.floor(box.contentWidth / (opts.fontSize * 0.54)))).forEach((ln) => {
+            if (y < box.contentBottom) {
+              pageIdx++;
+              pg = doc.addPage(pgSize);
+              box = drawPaperPageStyle(pg, opts, rgb, title, fBold, fReg, pageIdx, 0, sanitize);
+              y = box.contentTop;
+            }
+            const isHdr = ln.startsWith("LINE ITEMS:") || ln.startsWith("Total:") || ln.startsWith("STATUS:");
+            pg.drawText(ln, { x: box.contentLeft, y, size: opts.fontSize, font: isHdr ? fBold : fReg, color: isHdr ? box.borderRgb : box.textRgb });
+            y -= opts.spacing;
+          });
+        });
+        downloadBytes(await doc.save({ useObjectStreams: true }), filename);
+      }
+
+      if (repPdfBtn) {
+        repPdfBtn.addEventListener("click", () => renderXmlStylePdf("E-INVOICE VALIDATION REPORT", lastReportRows, "einvoice-validation-report.pdf"));
+      }
+
+      ctx.body.querySelector("#xmBtn").addEventListener("click", async () => {
+        const xmlDoc = new DOMParser().parseFromString(area.value, "application/xml");
+        const err = xmlDoc.querySelector("parsererror");
+        if (err) { setStatus(out, "Invalid XML syntax!", "error"); if (repBox) repBox.innerHTML = ""; if (repPdfBtn) repPdfBtn.style.display = "none"; return; }
+        if (id === "validate-e-invoice") {
+          const core = ["InvoiceNumber", "IssueDate", "Seller", "Buyer", "Subtotal", "TaxAmount", "Total"];
+          const rowsHtml = core.map((tag) => {
+            const val = (xmlDoc.querySelector(tag)?.textContent || "").trim();
+            return `<tr><td><strong>${esc(tag)}</strong></td><td>${val ? "✅ PASS" : "⚠️ MISSING"}</td><td>${esc(val || "—")}</td></tr>`;
+          }).join("");
+          lastReportRows = core.map((tag) => {
+            const val = (xmlDoc.querySelector(tag)?.textContent || "").trim();
+            return `${tag}: ${val ? "PASS (" + val + ")" : "MISSING"}`;
+          });
+          const missing = core.filter((tag) => !(xmlDoc.querySelector(tag)?.textContent || "").trim());
+          repBox.innerHTML = `<table class="invoice-table"><thead><tr><th>Field</th><th>Status</th><th>Value</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
+          if (repPdfBtn) repPdfBtn.style.display = "inline-flex";
+          setStatus(out, missing.length ? `Valid XML, missing fields: ${missing.join(", ")}` : "Valid E-Invoice XML — all core tags present!", "success");
+          return;
+        }
         const getVal = (tag) => (xmlDoc.querySelector(tag)?.textContent || "").trim();
         const invLines = [];
         xmlDoc.querySelectorAll("Line, InvoiceLine, Item").forEach((node) => {
@@ -4187,25 +4634,7 @@
         const bodyRows = summary.length
           ? summary.concat(invLines.length ? ["", "LINE ITEMS:", ...invLines] : [])
           : wrapLines(area.value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(), 80);
-
-        const sanitize = (str) => String(str || "").replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, "?");
-        let pg = doc.addPage(PAGE_SIZES.A4);
-        pg.drawRectangle({ x: 24, y: 24, width: 547, height: 793, borderColor: rgb(0.3, 0.36, 0.45), borderWidth: 1.2 });
-        pg.drawText("XML E-INVOICE", { x: 40, y: 786, size: 16, font: fBold, color: rgb(0.06, 0.09, 0.16) });
-        let y = 758;
-        bodyRows.forEach((raw) => {
-          wrapLines(sanitize(raw), 78).forEach((ln) => {
-            if (y < 46) {
-              pg = doc.addPage(PAGE_SIZES.A4);
-              pg.drawRectangle({ x: 24, y: 24, width: 547, height: 793, borderColor: rgb(0.3, 0.36, 0.45), borderWidth: 1.2 });
-              y = 786;
-            }
-            const isHdr = ln.startsWith("LINE ITEMS:") || ln.startsWith("Total:");
-            pg.drawText(ln, { x: 40, y, size: 10.5, font: isHdr ? fBold : fReg, color: rgb(0.14, 0.18, 0.24) });
-            y -= 16;
-          });
-        });
-        downloadBytes(await doc.save(), "xml-invoice.pdf");
+        await renderXmlStylePdf("XML E-INVOICE", bodyRows, "xml-invoice.pdf");
         setStatus(out, "XML invoice converted to PDF!", "success");
       });
       return;
