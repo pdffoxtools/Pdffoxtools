@@ -1205,7 +1205,16 @@
 
     ctx.body.innerHTML = `
       ${optionsHtml}
-      ${livePreviewMarkup("opPrev", "Upload a PDF above to preview page 1 here.")}
+      ${(tool.id === "crop-pdf" || tool.id === "rotate-pdf-pages") ? `
+        <div class="live-preview-box" id="opPrevBox">
+          <div class="live-preview-label">Live Preview ${tool.id === "crop-pdf" ? "(Red area will be trimmed off)" : "(Live Rotation)"}</div>
+          <div class="live-preview-placeholder" id="opPrevPlaceholder">Upload a PDF above to preview page 1 live here.</div>
+          <div class="editor-canvas-stack" id="opStack" style="display:none;max-width:100%">
+            <canvas id="opPrevCanvas"></canvas>
+            ${tool.id === "crop-pdf" ? `<canvas id="opCropOv" class="overlay-canvas" style="pointer-events:none"></canvas>` : ""}
+          </div>
+        </div>
+      ` : livePreviewMarkup("opPrev", "Upload a PDF above to preview page 1 here.")}
       <div class="studio-footer">
         <div class="studio-status" id="opStatus">Choose a PDF file above.</div>
         <button type="button" class="btn-primary-green" id="opRunBtn">⚙️ Apply &amp; Create PDF</button>
@@ -1215,20 +1224,77 @@
     const statusEl = ctx.body.querySelector("#opStatus");
     let currentFile = null;
     let pdfBytes = null;
+    let opBasePt = null; // { width, height } of page 1 in PDF points
+
+    function updateSimpleLiveOverlay() {
+      const stack = ctx.body.querySelector("#opStack");
+      const cv = ctx.body.querySelector("#opPrevCanvas");
+      if (!stack || !cv || !opBasePt) return;
+      if (tool.id === "rotate-pdf-pages") {
+        const ang = Number(ctx.body.querySelector("#opAngle")?.value) || 90;
+        cv.style.transition = "transform 0.25s ease";
+        cv.style.transform = `rotate(${ang}deg)`;
+      } else if (tool.id === "crop-pdf") {
+        const ov = ctx.body.querySelector("#opCropOv");
+        if (!ov) return;
+        ov.width = cv.width; ov.height = cv.height;
+        const oc = ov.getContext("2d");
+        oc.clearRect(0, 0, ov.width, ov.height);
+        const sx = ov.width / opBasePt.width;
+        const sy = ov.height / opBasePt.height;
+        const t = Math.max(0, Number(ctx.body.querySelector("#cTop")?.value) || 0) * sy;
+        const b = Math.max(0, Number(ctx.body.querySelector("#cBot")?.value) || 0) * sy;
+        const l = Math.max(0, Number(ctx.body.querySelector("#cLeft")?.value) || 0) * sx;
+        const r = Math.max(0, Number(ctx.body.querySelector("#cRight")?.value) || 0) * sx;
+        oc.fillStyle = "rgba(220, 38, 38, 0.28)";
+        if (t > 0) oc.fillRect(0, 0, ov.width, t);
+        if (b > 0) oc.fillRect(0, ov.height - b, ov.width, b);
+        if (l > 0) oc.fillRect(0, t, l, Math.max(0, ov.height - t - b));
+        if (r > 0) oc.fillRect(ov.width - r, t, r, Math.max(0, ov.height - t - b));
+        oc.strokeStyle = "#dc2626";
+        oc.lineWidth = 2;
+        oc.setLineDash([6, 4]);
+        oc.strokeRect(l, t, Math.max(10, ov.width - l - r), Math.max(10, ov.height - t - b));
+      }
+    }
+
+    if (tool.id === "rotate-pdf-pages") {
+      ctx.body.querySelector("#opAngle")?.addEventListener("change", updateSimpleLiveOverlay);
+    } else if (tool.id === "crop-pdf") {
+      ["cTop", "cBot", "cLeft", "cRight"].forEach((k) => ctx.body.querySelector("#" + k)?.addEventListener("input", updateSimpleLiveOverlay));
+    }
 
     wireFilePicker(tool, ctx, async (files) => {
       if (!files.length) {
         currentFile = null;
         pdfBytes = null;
-        updatePdfLivePreview("opPrev", ctx, null);
+        opBasePt = null;
+        const stack = ctx.body.querySelector("#opStack");
+        if (stack) stack.style.display = "none";
+        const ph = ctx.body.querySelector("#opPrevPlaceholder");
+        if (ph) ph.style.display = "block";
+        else updatePdfLivePreview("opPrev", ctx, null);
         return;
       }
       try {
         currentFile = files[0];
-        updatePdfLivePreview("opPrev", ctx, currentFile);
         pdfBytes = await readBytes(currentFile);
         const { PDFDocument } = ensurePdfLib();
         const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+        if (tool.id === "crop-pdf" || tool.id === "rotate-pdf-pages") {
+          const jsDoc = await openPdfJs(pdfBytes);
+          const cv = ctx.body.querySelector("#opPrevCanvas");
+          const ph = ctx.body.querySelector("#opPrevPlaceholder");
+          const stack = ctx.body.querySelector("#opStack");
+          await renderPdfPage(jsDoc, 1, 0.85, cv);
+          const vp1 = (await jsDoc.getPage(1)).getViewport({ scale: 1 });
+          opBasePt = { width: vp1.width, height: vp1.height };
+          if (ph) ph.style.display = "none";
+          if (stack) stack.style.display = "inline-block";
+          updateSimpleLiveOverlay();
+        } else {
+          updatePdfLivePreview("opPrev", ctx, currentFile);
+        }
         if (tool.id === "edit-pdf-metadata") {
           ctx.body.querySelector("#mTitle").value = doc.getTitle() || "";
           ctx.body.querySelector("#mAuthor").value = doc.getAuthor() || "";
@@ -1376,33 +1442,207 @@
       html = `
         <div class="form-grid">
           <div class="field-group"><label>Watermark Text</label><input id="wmText" class="ctrl-input" value="CONFIDENTIAL" /></div>
-          <div class="field-group"><label>Font Size</label><input id="wmSize" type="number" value="44" min="12" max="140" class="ctrl-input" /></div>
-          <div class="field-group"><label>Opacity (0.1 - 1)</label><input id="wmOp" type="number" step="0.05" min="0.05" max="1" value="0.25" class="ctrl-input" /></div>
+          <div class="field-group"><label>Font Size: <strong id="wmSizeV">44</strong> pt</label><input id="wmSize" type="range" value="44" min="14" max="120" /></div>
+          <div class="field-group"><label>Rotation: <strong id="wmAngV">35</strong>°</label><input id="wmAng" type="range" value="35" min="-90" max="90" /></div>
+          <div class="field-group"><label>Opacity: <strong id="wmOpV">25</strong>%</label><input id="wmOp" type="range" min="5" max="100" value="25" /></div>
           <div class="field-group"><label>Color</label><input id="wmCol" type="color" value="#dc2626" class="ctrl-color" style="width:100%;height:34px" /></div>
+          <div class="field-group"><label>Pattern</label><select id="wmMode" class="ctrl-select"><option value="single" selected>Single (Drag Anywhere)</option><option value="tile">Repeated Diagonal Grid</option></select></div>
+        </div>
+        <div class="studio-toolbar" style="margin-bottom:8px">
+          <button type="button" class="tool-btn" data-wm-pos="0.5,0.5">Center</button>
+          <button type="button" class="tool-btn" data-wm-pos="0.5,0.18">Top</button>
+          <button type="button" class="tool-btn" data-wm-pos="0.5,0.82">Bottom</button>
         </div>`;
     } else if (tool.id === "add-page-numbers") {
       html = `
         <div class="form-grid">
-          <div class="field-group"><label>Position</label><select id="pnPos" class="ctrl-select"><option value="bottom-center">Bottom Center</option><option value="bottom-right">Bottom Right</option><option value="bottom-left">Bottom Left</option><option value="top-center">Top Center</option><option value="top-right">Top Right</option></select></div>
-          <div class="field-group"><label>Format</label><select id="pnFmt" class="ctrl-select"><option value="num">1, 2, 3...</option><option value="pageof">Page 1 of N</option></select></div>
-          <div class="field-group"><label>Font Size</label><input id="pnSize" type="number" value="11" min="8" max="28" class="ctrl-input" /></div>
+          <div class="field-group"><label>Position</label><select id="pnPos" class="ctrl-select"><option value="bottom-center">Bottom Center</option><option value="bottom-right">Bottom Right</option><option value="bottom-left">Bottom Left</option><option value="top-center">Top Center</option><option value="top-right">Top Right</option><option value="top-left">Top Left</option></select></div>
+          <div class="field-group"><label>Format</label><select id="pnFmt" class="ctrl-select"><option value="num">1, 2, 3...</option><option value="pageof">Page 1 of N</option><option value="slash">1 / N</option></select></div>
+          <div class="field-group"><label>Start Number</label><input id="pnStart" type="number" value="1" min="1" class="ctrl-input" /></div>
+          <div class="field-group"><label>Font Size</label><input id="pnSize" type="number" value="12" min="8" max="28" class="ctrl-input" /></div>
+          <div class="field-group"><label>Color</label><input id="pnCol" type="color" value="#1e293b" class="ctrl-color" style="width:100%;height:34px" /></div>
         </div>`;
     } else {
       html = `
         <div class="form-grid">
-          <div class="field-group"><label>Header Left</label><input id="hfHL" class="ctrl-input" placeholder="Company Name" /></div>
+          <div class="field-group"><label>Header Left</label><input id="hfHL" class="ctrl-input" placeholder="Company Name" value="PDFFoxTools" /></div>
           <div class="field-group"><label>Header Right</label><input id="hfHR" class="ctrl-input" placeholder="Date / Doc ID" /></div>
+          <div class="field-group"><label>Footer Left</label><input id="hfFL" class="ctrl-input" placeholder="Confidential" /></div>
           <div class="field-group"><label>Footer Center</label><input id="hfFC" class="ctrl-input" placeholder="Created with PDFFoxTools" /></div>
           <div class="field-group"><label>Font Size</label><input id="hfSize" type="number" value="10" min="7" max="20" class="ctrl-input" /></div>
-        </div>`;
+          <div class="field-group"><label>Text Color</label><input id="hfCol" type="color" value="#334155" class="ctrl-color" style="width:100%;height:34px" /></div>
+        </div>
+        <label class="ctrl-label" style="margin-bottom:8px"><input type="checkbox" id="hfLines" /> Add Header &amp; Footer Divider Lines</label>`;
     }
-    ctx.body.innerHTML = `${html}${livePreviewMarkup("ovPrev", "Upload a PDF above to preview page 1 here.")}<div class="studio-footer"><div class="studio-status" id="ovStatus">Choose a PDF file above.</div><button type="button" class="btn-primary-green" id="ovBtn">⚙️ Apply &amp; Create PDF</button></div>`;
+    ctx.body.innerHTML = `
+      ${html}
+      <div class="studio-controls-row" style="margin-top:6px">
+        <span class="studio-subtitle">${tool.id === "add-watermark" ? "Live Preview — Drag or click on the PDF page to move watermark!" : "Live Preview updates instantly as you type or adjust options."}</span>
+        <div class="studio-controls-right">
+          <button type="button" class="tool-btn" id="ovPrevBtn">◀ Prev</button>
+          <span class="ctrl-label" id="ovPageLbl">Page 1 / 1</span>
+          <button type="button" class="tool-btn" id="ovNextBtn">Next ▶</button>
+        </div>
+      </div>
+      <div class="canvas-stage">
+        <div class="canvas-empty-msg" id="ovEmpty">Upload a PDF above to see a live interactive preview.</div>
+        <div class="editor-canvas-stack" id="ovStack" style="display:none;max-width:100%">
+          <canvas id="ovPdfC"></canvas>
+          <canvas id="ovTopC" class="overlay-canvas" style="cursor:${tool.id === "add-watermark" ? "grab" : "default"}"></canvas>
+        </div>
+      </div>
+      <div class="studio-footer"><div class="studio-status" id="ovStatus">Choose a PDF file above.</div><button type="button" class="btn-primary-green" id="ovBtn">⚙️ Apply &amp; Create PDF</button></div>
+    `;
     const statusEl = ctx.body.querySelector("#ovStatus");
-    let file = null;
-    wireFilePicker(tool, ctx, (files) => {
+    const pdfC = ctx.body.querySelector("#ovPdfC");
+    const topC = ctx.body.querySelector("#ovTopC");
+    const topCtx = topC.getContext("2d");
+    let file = null, jsDoc = null, pageNum = 1, total = 1, wmNx = 0.5, wmNy = 0.5, vp1Pt = { width: 595, height: 842 };
+
+    function fmtNumLabel(idx) {
+      const fmt = ctx.body.querySelector("#pnFmt")?.value || "num";
+      const start = Math.max(1, Number(ctx.body.querySelector("#pnStart")?.value) || 1);
+      const n = start + idx;
+      const tot = start + total - 1;
+      if (fmt === "pageof") return `Page ${n} of ${tot}`;
+      if (fmt === "slash") return `${n} / ${tot}`;
+      return `${n}`;
+    }
+
+    function drawLiveOverlay() {
+      if (!jsDoc) return;
+      topCtx.clearRect(0, 0, topC.width, topC.height);
+      const sx = topC.width / vp1Pt.width;
+      if (tool.id === "add-watermark") {
+        const text = ctx.body.querySelector("#wmText").value || "WATERMARK";
+        const sz = Number(ctx.body.querySelector("#wmSize").value) || 44;
+        const ang = Number(ctx.body.querySelector("#wmAng").value) || 35;
+        const op = Math.max(0.05, Math.min(1, (Number(ctx.body.querySelector("#wmOp").value) || 25) / 100));
+        const col = ctx.body.querySelector("#wmCol").value || "#dc2626";
+        const mode = ctx.body.querySelector("#wmMode").value;
+        ctx.body.querySelector("#wmSizeV").textContent = sz;
+        ctx.body.querySelector("#wmAngV").textContent = ang;
+        ctx.body.querySelector("#wmOpV").textContent = Math.round(op * 100);
+        topCtx.save();
+        topCtx.globalAlpha = op;
+        topCtx.fillStyle = col;
+        topCtx.font = `700 ${Math.round(sz * sx)}px Arial, sans-serif`;
+        topCtx.textAlign = "center";
+        topCtx.textBaseline = "middle";
+        if (mode === "tile") {
+          const stepX = Math.max(140, topC.width * 0.42);
+          const stepY = Math.max(120, topC.height * 0.25);
+          for (let y = stepY * 0.5; y < topC.height; y += stepY) {
+            for (let x = stepX * 0.4; x < topC.width; x += stepX) {
+              topCtx.save(); topCtx.translate(x, y); topCtx.rotate((-ang * Math.PI) / 180); topCtx.fillText(text, 0, 0); topCtx.restore();
+            }
+          }
+        } else {
+          topCtx.translate(wmNx * topC.width, wmNy * topC.height);
+          topCtx.rotate((-ang * Math.PI) / 180);
+          topCtx.fillText(text, 0, 0);
+        }
+        topCtx.restore();
+      } else if (tool.id === "add-page-numbers") {
+        const pos = ctx.body.querySelector("#pnPos").value;
+        const sz = Number(ctx.body.querySelector("#pnSize").value) || 12;
+        const col = ctx.body.querySelector("#pnCol").value || "#1e293b";
+        const label = fmtNumLabel(pageNum - 1);
+        topCtx.save();
+        topCtx.fillStyle = col;
+        topCtx.font = `700 ${Math.round(sz * sx)}px Arial, sans-serif`;
+        topCtx.textBaseline = "middle";
+        const pad = 28 * sx;
+        const y = pos.startsWith("top") ? 24 * sx : topC.height - 20 * sx;
+        topCtx.textAlign = pos.endsWith("left") ? "left" : pos.endsWith("right") ? "right" : "center";
+        const x = pos.endsWith("left") ? pad : pos.endsWith("right") ? topC.width - pad : topC.width / 2;
+        topCtx.fillText(label, x, y);
+        topCtx.restore();
+      } else {
+        const sz = Number(ctx.body.querySelector("#hfSize").value) || 10;
+        const col = ctx.body.querySelector("#hfCol").value || "#334155";
+        const hl = ctx.body.querySelector("#hfHL").value;
+        const hr = ctx.body.querySelector("#hfHR").value;
+        const fl = ctx.body.querySelector("#hfFL").value;
+        const fc = ctx.body.querySelector("#hfFC").value;
+        const lines = !!ctx.body.querySelector("#hfLines")?.checked;
+        topCtx.save();
+        topCtx.fillStyle = col;
+        topCtx.strokeStyle = col;
+        topCtx.font = `700 ${Math.round(sz * sx)}px Arial, sans-serif`;
+        topCtx.textBaseline = "middle";
+        const pad = 28 * sx;
+        if (hl) { topCtx.textAlign = "left"; topCtx.fillText(hl, pad, 20 * sx); }
+        if (hr) { topCtx.textAlign = "right"; topCtx.fillText(hr, topC.width - pad, 20 * sx); }
+        if (fl) { topCtx.textAlign = "left"; topCtx.fillText(fl, pad, topC.height - 18 * sx); }
+        if (fc) { topCtx.textAlign = "center"; topCtx.fillText(fc, topC.width / 2, topC.height - 18 * sx); }
+        if (lines) {
+          topCtx.lineWidth = 1;
+          topCtx.beginPath(); topCtx.moveTo(pad, 34 * sx); topCtx.lineTo(topC.width - pad, 34 * sx); topCtx.stroke();
+          topCtx.beginPath(); topCtx.moveTo(pad, topC.height - 32 * sx); topCtx.lineTo(topC.width - pad, topC.height - 32 * sx); topCtx.stroke();
+        }
+        topCtx.restore();
+      }
+    }
+
+    async function showOvPage(n) {
+      if (!jsDoc) return;
+      pageNum = Math.max(1, Math.min(total, n));
+      await renderPdfPage(jsDoc, pageNum, 1.0, pdfC);
+      const vp = (await jsDoc.getPage(pageNum)).getViewport({ scale: 1 });
+      vp1Pt = { width: vp.width, height: vp.height };
+      topC.width = pdfC.width;
+      topC.height = pdfC.height;
+      ctx.body.querySelector("#ovPageLbl").textContent = `Page ${pageNum} / ${total}`;
+      drawLiveOverlay();
+    }
+
+    if (tool.id === "add-watermark") {
+      let dragging = false;
+      const moveAt = (e) => {
+        const r = topC.getBoundingClientRect();
+        wmNx = Math.max(0.05, Math.min(0.95, (e.clientX - r.left) / r.width));
+        wmNy = Math.max(0.05, Math.min(0.95, (e.clientY - r.top) / r.height));
+        drawLiveOverlay();
+      };
+      topC.addEventListener("pointerdown", (e) => { if (!jsDoc || ctx.body.querySelector("#wmMode").value === "tile") return; dragging = true; topC.setPointerCapture(e.pointerId); moveAt(e); });
+      topC.addEventListener("pointermove", (e) => { if (dragging) moveAt(e); });
+      topC.addEventListener("pointerup", () => { dragging = false; });
+      ctx.body.querySelectorAll("[data-wm-pos]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const [x, y] = btn.dataset.wmPos.split(",").map(Number);
+          wmNx = x; wmNy = y;
+          drawLiveOverlay();
+        });
+      });
+    }
+
+    ctx.body.querySelectorAll("input, select").forEach((el) => {
+      el.addEventListener("input", drawLiveOverlay);
+      el.addEventListener("change", drawLiveOverlay);
+    });
+    ctx.body.querySelector("#ovPrevBtn").addEventListener("click", () => showOvPage(pageNum - 1));
+    ctx.body.querySelector("#ovNextBtn").addEventListener("click", () => showOvPage(pageNum + 1));
+
+    wireFilePicker(tool, ctx, async (files) => {
       file = files[0] || null;
-      setStatus(statusEl, file ? `Ready: ${file.name}` : "Choose a PDF file above.");
-      updatePdfLivePreview("ovPrev", ctx, file);
+      if (!file) {
+        jsDoc = null;
+        ctx.body.querySelector("#ovEmpty").style.display = "flex";
+        ctx.body.querySelector("#ovStack").style.display = "none";
+        setStatus(statusEl, "Choose a PDF file above.");
+        return;
+      }
+      try {
+        jsDoc = await openPdfJs(await readBytes(file));
+        total = jsDoc.numPages;
+        ctx.body.querySelector("#ovEmpty").style.display = "none";
+        ctx.body.querySelector("#ovStack").style.display = "inline-block";
+        await showOvPage(1);
+        setStatus(statusEl, `Ready: ${file.name} (${total} page(s))`, "success");
+      } catch (err) {
+        setStatus(statusEl, err.message || "Could not open PDF.", "error");
+      }
     });
 
     ctx.body.querySelector("#ovBtn").addEventListener("click", async () => {
@@ -1412,52 +1652,64 @@
         const doc = await PDFDocument.load(await readBytes(file), { ignoreEncryption: true });
         const font = await doc.embedFont(StandardFonts.HelveticaBold);
         const pages = doc.getPages();
-        const total = pages.length;
 
         pages.forEach((pg, i) => {
           const { width, height } = pg.getSize();
           if (tool.id === "add-watermark") {
             const text = ctx.body.querySelector("#wmText").value || "WATERMARK";
             const sz = Number(ctx.body.querySelector("#wmSize").value) || 44;
-            const op = Math.max(0.05, Math.min(1, Number(ctx.body.querySelector("#wmOp").value) || 0.25));
+            const ang = Number(ctx.body.querySelector("#wmAng").value) || 35;
+            const op = Math.max(0.05, Math.min(1, (Number(ctx.body.querySelector("#wmOp").value) || 25) / 100));
             const c = hexToRgb01(ctx.body.querySelector("#wmCol").value);
-            const tw = font.widthOfTextAtSize(text, sz);
-            pg.drawText(text, {
-              x: Math.max(20, (width - tw * 0.7) / 2),
-              y: height / 2 - sz / 2,
-              size: sz,
-              font,
-              color: rgb(c.r, c.g, c.b),
-              opacity: op,
-              rotate: degrees(35)
-            });
+            const mode = ctx.body.querySelector("#wmMode").value;
+            const drawAt = (cx, cy) => {
+              const tw = font.widthOfTextAtSize(text, sz);
+              const rad = (ang * Math.PI) / 180;
+              pg.drawText(text, {
+                x: cx - (tw / 2) * Math.cos(rad) + (sz / 3) * Math.sin(rad),
+                y: cy - (tw / 2) * Math.sin(rad) - (sz / 3) * Math.cos(rad),
+                size: sz, font, color: rgb(c.r, c.g, c.b), opacity: op, rotate: degrees(ang)
+              });
+            };
+            if (mode === "tile") {
+              const stepX = Math.max(180, width * 0.42);
+              const stepY = Math.max(150, height * 0.25);
+              for (let y = stepY * 0.5; y < height; y += stepY) {
+                for (let x = stepX * 0.4; x < width; x += stepX) drawAt(x, y);
+              }
+            } else {
+              drawAt(wmNx * width, height - wmNy * height);
+            }
           } else if (tool.id === "add-page-numbers") {
             const pos = ctx.body.querySelector("#pnPos").value;
-            const fmt = ctx.body.querySelector("#pnFmt").value;
-            const sz = Number(ctx.body.querySelector("#pnSize").value) || 11;
-            const label = fmt === "pageof" ? `Page ${i + 1} of ${total}` : `${i + 1}`;
+            const sz = Number(ctx.body.querySelector("#pnSize").value) || 12;
+            const c = hexToRgb01(ctx.body.querySelector("#pnCol").value);
+            const label = fmtNumLabel(i);
             const tw = font.widthOfTextAtSize(label, sz);
             const y = pos.startsWith("top") ? height - 26 : 18;
             const x = pos.endsWith("left") ? 28 : pos.endsWith("right") ? width - tw - 28 : (width - tw) / 2;
-            pg.drawText(label, { x, y, size: sz, font, color: rgb(0.2, 0.2, 0.2) });
+            pg.drawText(label, { x, y, size: sz, font, color: rgb(c.r, c.g, c.b) });
           } else {
             const sz = Number(ctx.body.querySelector("#hfSize").value) || 10;
+            const c = hexToRgb01(ctx.body.querySelector("#hfCol").value);
+            const colRgb = rgb(c.r, c.g, c.b);
             const hl = ctx.body.querySelector("#hfHL").value;
             const hr = ctx.body.querySelector("#hfHR").value;
+            const fl = ctx.body.querySelector("#hfFL").value;
             const fc = ctx.body.querySelector("#hfFC").value;
-            if (hl) pg.drawText(hl, { x: 28, y: height - 24, size: sz, font, color: rgb(0.3, 0.3, 0.3) });
-            if (hr) {
-              const tw = font.widthOfTextAtSize(hr, sz);
-              pg.drawText(hr, { x: width - tw - 28, y: height - 24, size: sz, font, color: rgb(0.3, 0.3, 0.3) });
-            }
-            if (fc) {
-              const tw = font.widthOfTextAtSize(fc, sz);
-              pg.drawText(fc, { x: (width - tw) / 2, y: 18, size: sz, font, color: rgb(0.35, 0.35, 0.35) });
+            const lines = !!ctx.body.querySelector("#hfLines")?.checked;
+            if (hl) pg.drawText(hl, { x: 28, y: height - 24, size: sz, font, color: colRgb });
+            if (hr) { const tw = font.widthOfTextAtSize(hr, sz); pg.drawText(hr, { x: width - tw - 28, y: height - 24, size: sz, font, color: colRgb }); }
+            if (fl) pg.drawText(fl, { x: 28, y: 18, size: sz, font, color: colRgb });
+            if (fc) { const tw = font.widthOfTextAtSize(fc, sz); pg.drawText(fc, { x: (width - tw) / 2, y: 18, size: sz, font, color: colRgb }); }
+            if (lines) {
+              pg.drawLine({ start: { x: 28, y: height - 34 }, end: { x: width - 28, y: height - 34 }, thickness: 0.7, color: colRgb });
+              pg.drawLine({ start: { x: 28, y: 32 }, end: { x: width - 28, y: 32 }, thickness: 0.7, color: colRgb });
             }
           }
         });
 
-        const out = await doc.save();
+        const out = await doc.save({ useObjectStreams: true });
         downloadBytes(out, `${baseName(file.name)}-${tool.id}.pdf`);
         setStatus(statusEl, `Done! Saved (${fmtSize(out.length)}).`, "success");
       } catch (err) {
@@ -1546,11 +1798,57 @@
       if (presetEl) presetEl.value = "custom";
     });
 
-    let file = null;
-    wireFilePicker(tool, ctx, (files) => {
+    let file = null, rpBaseCanvas = null;
+    async function renderRpLivePreview() {
+      const ph = ctx.body.querySelector("#rpPrevPlaceholder");
+      const cv = ctx.body.querySelector("#rpPrevCanvas");
+      if (!cv || !ph) return;
+      if (!rpBaseCanvas) { cv.style.display = "none"; ph.style.display = "block"; return; }
+      cv.width = rpBaseCanvas.width; cv.height = rpBaseCanvas.height;
+      const cc = cv.getContext("2d");
+      cc.drawImage(rpBaseCanvas, 0, 0);
+      const makeGray = tool.id === "grayscale-pdf" || ctx.body.querySelector("#rpColor")?.value === "gray";
+      const makeInv = tool.id === "invert-pdf-colors";
+      if (makeGray || makeInv) {
+        const idata = cc.getImageData(0, 0, cv.width, cv.height);
+        const d = idata.data;
+        for (let p = 0; p < d.length; p += 4) {
+          if (makeInv) { d[p] = 255 - d[p]; d[p + 1] = 255 - d[p + 1]; d[p + 2] = 255 - d[p + 2]; }
+          else { const g = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]; d[p] = d[p + 1] = d[p + 2] = g; }
+        }
+        cc.putImageData(idata, 0, 0);
+      }
+      const sealTxt = isSeal ? (ctx.body.querySelector("#rpSeal")?.value || "").trim() : "";
+      if (sealTxt) {
+        cc.save();
+        cc.globalAlpha = 0.25;
+        cc.fillStyle = "#b91c1c";
+        cc.font = `bold ${Math.round(cv.width * 0.045)}px Arial`;
+        cc.translate(cv.width / 2, cv.height / 2);
+        cc.rotate(-0.45);
+        cc.textAlign = "center";
+        cc.fillText(sealTxt, 0, 0);
+        cc.restore();
+      }
+      ph.style.display = "none";
+      cv.style.display = "inline-block";
+    }
+    ctx.body.querySelector("#rpColor")?.addEventListener("change", renderRpLivePreview);
+    ctx.body.querySelector("#rpSeal")?.addEventListener("input", renderRpLivePreview);
+
+    wireFilePicker(tool, ctx, async (files) => {
       file = files[0] || null;
       setStatus(statusEl, file ? `Ready: ${file.name} (${fmtSize(file.size)})` : "Select a PDF file above.");
-      updatePdfLivePreview("rpPrev", ctx, file);
+      if (!file) { rpBaseCanvas = null; renderRpLivePreview(); return; }
+      try {
+        const jsDoc = await openPdfJs(await readBytes(file));
+        rpBaseCanvas = document.createElement("canvas");
+        await renderPdfPage(jsDoc, 1, 0.8, rpBaseCanvas);
+        renderRpLivePreview();
+      } catch (_) {
+        rpBaseCanvas = null;
+        renderRpLivePreview();
+      }
     });
 
     async function renderRasterDoc(jsDoc, dpi, quality, makeGray, sealTxt, modeId) {
@@ -2811,101 +3109,311 @@
      12. QR CODE ON PDF
      ===================================================================== */
   function mountQrPdf(tool, ctx) {
+    const qrSwatches = ["#0f172a","#2563eb","#059669","#dc2626","#7c3aed","#ea580c","#0f766e","#1e3a8a"];
     ctx.body.innerHTML = `
-      <div class="form-grid">
-        <div class="field-group"><label>QR Code URL or Text</label><input id="qrText" class="ctrl-input" value="https://pdffoxtools.com" /></div>
-        <div class="field-group"><label>Size (pt)</label><input id="qrSize" type="number" min="40" max="220" value="90" class="ctrl-input" /></div>
-        <div class="field-group"><label>Corner Position</label><select id="qrPos" class="ctrl-select"><option value="br">Bottom Right</option><option value="bl">Bottom Left</option><option value="tr">Top Right</option><option value="tl">Top Left</option></select></div>
-        <div class="field-group"><label>Apply to</label><select id="qrScope" class="ctrl-select"><option value="first">First Page Only</option><option value="all">All Pages</option></select></div>
-        <div class="field-group"><label>Stamp Box Style</label><select id="qrBoxStyle" class="ctrl-select"><option value="plain">Plain QR</option><option value="boxed" selected>Single Box Frame + Label</option><option value="double-box">Double Frame Badge</option></select></div>
-        <div class="field-group"><label>Box / Frame Color</label><input id="qrBoxCol" type="color" value="#1e293b" class="ctrl-color" style="width:100%;height:34px" /></div>
-        <div class="field-group"><label>Label Caption (optional)</label><input id="qrCaption" class="ctrl-input" value="Scan to Verify" /></div>
+      <div class="pp-layout">
+        <div class="pp-controls">
+          <div class="pp-section">
+            <div class="pp-section-title">1. QR Content &amp; Pattern Style</div>
+            <div class="form-grid" style="margin-bottom:6px">
+              <div class="field-group"><label>QR URL or Text</label><input id="qrText" class="ctrl-input" value="https://pdffoxtools.com" /></div>
+              <div class="field-group"><label>QR Module Pattern</label>
+                <select id="qrPattern" class="ctrl-select">
+                  <option value="classic" selected>Classic Squares</option>
+                  <option value="rounded">Rounded Squares</option>
+                  <option value="dots">Circular Dots</option>
+                  <option value="diamond">Diamond Pattern</option>
+                </select>
+              </div>
+              <div class="field-group"><label>QR Color</label>
+                <div class="pp-swatch-row" style="margin-top:0">
+                  ${qrSwatches.map((hex) => `<button type="button" class="pp-swatch ${hex === "#0f172a" ? "active" : ""}" data-qr-col="${hex}" style="background:${hex};width:22px;height:22px" title="${hex}"></button>`).join("")}
+                  <input id="qrFgCol" type="color" value="#0f172a" class="ctrl-color" style="width:30px;height:24px" />
+                </div>
+              </div>
+              <div class="field-group"><label>Background Color</label><input id="qrBgCol" type="color" value="#ffffff" class="ctrl-color" style="width:100%;height:34px" /></div>
+            </div>
+          </div>
+
+          <div class="pp-section">
+            <div class="pp-section-title">2. Frame Box, Label &amp; Size</div>
+            <div class="form-grid" style="margin-bottom:6px">
+              <div class="field-group"><label>Stamp Box Style</label>
+                <select id="qrBoxStyle" class="ctrl-select">
+                  <option value="plain">Plain QR (No Box)</option>
+                  <option value="boxed" selected>Single Box + Label</option>
+                  <option value="double-box">Double Frame Badge</option>
+                  <option value="rounded-card">Rounded Card Badge</option>
+                </select>
+              </div>
+              <div class="field-group"><label>Label Caption (optional)</label><input id="qrCaption" class="ctrl-input" value="Scan to Verify" /></div>
+              <div class="field-group"><label>Size: <strong id="qrSizeV">95</strong> pt</label><input id="qrSize" type="range" min="45" max="220" value="95" /></div>
+              <div class="field-group"><label>Opacity: <strong id="qrOpV">100</strong>%</label><input id="qrOp" type="range" min="25" max="100" value="100" /></div>
+              <div class="field-group"><label>Apply to Pages</label>
+                <select id="qrScope" class="ctrl-select">
+                  <option value="current">Current Page Only</option>
+                  <option value="first">First Page Only</option>
+                  <option value="all" selected>All Pages</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="pp-section">
+            <div class="pp-section-title">3. Quick Position (or Drag Directly on PDF!)</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px">
+              <button type="button" class="tool-btn" data-qr-pos="0.14,0.14">Top Left</button>
+              <button type="button" class="tool-btn" data-qr-pos="0.86,0.14">Top Right</button>
+              <button type="button" class="tool-btn" data-qr-pos="0.5,0.5">Center</button>
+              <button type="button" class="tool-btn" data-qr-pos="0.14,0.85">Bottom Left</button>
+              <button type="button" class="tool-btn" data-qr-pos="0.86,0.85">Bottom Right</button>
+            </div>
+            <div style="margin-top:8px;text-align:center" id="qrPreview"></div>
+          </div>
+        </div>
+
+        <div class="pp-preview-sticky">
+          <div class="studio-controls-row" style="margin-bottom:6px">
+            <div class="live-preview-label" style="margin:0">Live PDF Placement (Drag QR Anywhere!)</div>
+            <div class="studio-controls-right">
+              <button type="button" class="tool-btn" id="qrPrevPg">◀</button>
+              <span class="ctrl-label" id="qrPgLbl">Page 1 / 1</span>
+              <button type="button" class="tool-btn" id="qrNextPg">▶</button>
+            </div>
+          </div>
+          <div class="live-preview-placeholder" id="qrEmpty">Upload a PDF above to drag &amp; place your custom QR code live on the page.</div>
+          <div class="editor-canvas-stack" id="qrStack" style="display:none;max-width:100%">
+            <canvas id="qrPdfC"></canvas>
+            <canvas id="qrOvC" class="overlay-canvas" style="cursor:grab;touch-action:none"></canvas>
+          </div>
+        </div>
       </div>
-      <div id="qrPreview" style="margin:8px 0"></div>
+
       <div class="studio-footer">
-        <div class="studio-status" id="qrStatus">Choose a PDF file above.</div>
+        <div class="studio-status" id="qrStatus">Choose a PDF file above (or customize your QR preview first).</div>
         <button type="button" class="btn-primary-green" id="qrBtn">⚙️ Apply QR &amp; Create PDF</button>
       </div>
     `;
+
     const statusEl = ctx.body.querySelector("#qrStatus");
     const prevEl = ctx.body.querySelector("#qrPreview");
-    let file = null;
+    const pdfC = ctx.body.querySelector("#qrPdfC");
+    const ovC = ctx.body.querySelector("#qrOvC");
+    const ovCtx = ovC.getContext("2d");
+    let file = null, jsDoc = null, pageNum = 1, total = 1, vp1Pt = { width: 595, height: 842 };
+    let nx = 0.84, ny = 0.84; // Normalized center position on page
+    let qrStampCanvas = null;
 
-    function buildQrCanvas(txt) {
-      prevEl.innerHTML = "";
+    function renderPatternQrCanvas() {
+      const txt = ctx.body.querySelector("#qrText").value || "https://pdffoxtools.com";
+      const pattern = ctx.body.querySelector("#qrPattern").value;
+      const fg = ctx.body.querySelector("#qrFgCol").value || "#0f172a";
+      const bg = ctx.body.querySelector("#qrBgCol").value || "#ffffff";
+      const bs = ctx.body.querySelector("#qrBoxStyle").value;
+      const cap = (ctx.body.querySelector("#qrCaption").value || "").trim();
+
       if (!window.QRCode) return null;
-      const bs = ctx.body.querySelector("#qrBoxStyle")?.value || "boxed";
-      const bc = ctx.body.querySelector("#qrBoxCol")?.value || "#1e293b";
-      const cap = (ctx.body.querySelector("#qrCaption")?.value || "").trim();
-      const box = document.createElement("div");
-      box.style.display = "inline-block";
-      box.style.padding = bs === "plain" ? "4px" : "8px";
-      box.style.background = "#ffffff";
-      box.style.borderRadius = "6px";
-      box.style.textAlign = "center";
-      if (bs === "boxed") box.style.border = `2px solid ${bc}`;
-      if (bs === "double-box") { box.style.border = `2px solid ${bc}`; box.style.outline = `1px solid ${bc}`; box.style.outlineOffset = "-5px"; }
-      prevEl.appendChild(box);
-      new window.QRCode(box, { text: txt || "PDFFoxTools", width: 96, height: 96 });
-      if (bs !== "plain" && cap) {
-        const lbl = document.createElement("div");
-        lbl.textContent = cap;
-        lbl.style.fontSize = "11px";
-        lbl.style.fontWeight = "700";
-        lbl.style.color = bc;
-        lbl.style.marginTop = "4px";
-        box.appendChild(lbl);
-      }
-      return box.querySelector("canvas");
-    }
-    buildQrCanvas(ctx.body.querySelector("#qrText").value);
-    ["qrText", "qrBoxStyle", "qrBoxCol", "qrCaption"].forEach((k) => {
-      const el = ctx.body.querySelector("#" + k);
-      if (el) { el.addEventListener("input", () => buildQrCanvas(ctx.body.querySelector("#qrText").value)); el.addEventListener("change", () => buildQrCanvas(ctx.body.querySelector("#qrText").value)); }
-    });
+      const tmp = document.createElement("div");
+      const qrInst = new window.QRCode(tmp, { text: txt, width: 256, height: 256, correctLevel: window.QRCode.CorrectLevel.H });
+      const mods = qrInst && qrInst._oQRCode && qrInst._oQRCode.modules;
+      const count = mods ? mods.length : 25;
 
-    wireFilePicker(tool, ctx, (files) => {
+      const qrPx = 320;
+      const pad = bs === "plain" ? 14 : 24;
+      const capH = bs !== "plain" && cap ? 44 : 0;
+      const outW = qrPx + pad * 2;
+      const outH = qrPx + pad * 2 + capH;
+
+      const c = document.createElement("canvas");
+      c.width = outW;
+      c.height = outH;
+      const cc = c.getContext("2d");
+
+      // Background / Card Frame
+      cc.fillStyle = bg;
+      if (bs === "rounded-card") {
+        const r = 22;
+        cc.beginPath(); cc.moveTo(r, 0); cc.arcTo(outW, 0, outW, outH, r); cc.arcTo(outW, outH, 0, outH, r); cc.arcTo(0, outH, 0, 0, r); cc.arcTo(0, 0, outW, 0, r); cc.closePath(); cc.fill();
+        cc.strokeStyle = fg; cc.lineWidth = 6; cc.stroke();
+      } else {
+        cc.fillRect(0, 0, outW, outH);
+        if (bs === "boxed") { cc.strokeStyle = fg; cc.lineWidth = 7; cc.strokeRect(3.5, 3.5, outW - 7, outH - 7); }
+        if (bs === "double-box") { cc.strokeStyle = fg; cc.lineWidth = 6; cc.strokeRect(3, 3, outW - 6, outH - 6); cc.lineWidth = 3; cc.strokeRect(13, 13, outW - 26, outH - 26); }
+      }
+
+      // Draw patterned QR modules
+      const cell = qrPx / count;
+      cc.fillStyle = fg;
+      if (mods) {
+        for (let r = 0; r < count; r++) {
+          for (let col = 0; col < count; col++) {
+            if (!mods[r][col]) continue;
+            const x = pad + col * cell;
+            const y = pad + r * cell;
+            const isFinder = (r < 7 && col < 7) || (r < 7 && col >= count - 7) || (r >= count - 7 && col < 7);
+            if (pattern === "dots" && !isFinder) {
+              cc.beginPath();
+              cc.arc(x + cell / 2, y + cell / 2, cell * 0.44, 0, Math.PI * 2);
+              cc.fill();
+            } else if (pattern === "rounded" && !isFinder) {
+              const rr = cell * 0.28;
+              const s = cell * 0.92;
+              const ox = x + cell * 0.04, oy = y + cell * 0.04;
+              cc.beginPath(); cc.moveTo(ox + rr, oy); cc.arcTo(ox + s, oy, ox + s, oy + s, rr); cc.arcTo(ox + s, oy + s, ox, oy + s, rr); cc.arcTo(ox, oy + s, ox, oy, rr); cc.arcTo(ox, oy, ox + s, oy, rr); cc.closePath(); cc.fill();
+            } else if (pattern === "diamond" && !isFinder) {
+              const cx = x + cell / 2, cy = y + cell / 2, rad = cell * 0.5;
+              cc.beginPath(); cc.moveTo(cx, cy - rad); cc.lineTo(cx + rad, cy); cc.lineTo(cx, cy + rad); cc.lineTo(cx - rad, cy); cc.closePath(); cc.fill();
+            } else {
+              cc.fillRect(x, y, cell + 0.5, cell + 0.5);
+            }
+          }
+        }
+      } else {
+        const fallback = tmp.querySelector("canvas");
+        if (fallback) cc.drawImage(fallback, pad, pad, qrPx, qrPx);
+      }
+
+      if (bs !== "plain" && cap) {
+        cc.fillStyle = fg;
+        cc.font = "800 24px Arial, sans-serif";
+        cc.textAlign = "center";
+        cc.textBaseline = "middle";
+        cc.fillText(cap.slice(0, 24), outW / 2, qrPx + pad + capH * 0.42);
+      }
+
+      // Update mini preview swatch box
+      qrStampCanvas = c;
+      prevEl.innerHTML = "";
+      const mini = document.createElement("img");
+      mini.src = c.toDataURL("image/png");
+      mini.alt = "QR preview";
+      mini.style.width = "108px";
+      mini.style.borderRadius = "6px";
+      mini.style.boxShadow = "0 2px 8px rgba(0,0,0,0.12)";
+      prevEl.appendChild(mini);
+      drawQrOverlay();
+      return c;
+    }
+
+    function drawQrOverlay() {
+      if (!jsDoc || !qrStampCanvas) return;
+      ovCtx.clearRect(0, 0, ovC.width, ovC.height);
+      const szPt = Number(ctx.body.querySelector("#qrSize").value) || 95;
+      const op = Math.max(0.25, Math.min(1, (Number(ctx.body.querySelector("#qrOp").value) || 100) / 100));
+      ctx.body.querySelector("#qrSizeV").textContent = szPt;
+      ctx.body.querySelector("#qrOpV").textContent = Math.round(op * 100);
+      const sx = ovC.width / vp1Pt.width;
+      const dw = szPt * sx;
+      const dh = dw * (qrStampCanvas.height / qrStampCanvas.width);
+      const dx = nx * ovC.width - dw / 2;
+      const dy = ny * ovC.height - dh / 2;
+      ovCtx.save();
+      ovCtx.globalAlpha = op;
+      ovCtx.drawImage(qrStampCanvas, dx, dy, dw, dh);
+      ovCtx.globalAlpha = 1;
+      ovCtx.strokeStyle = "#2563eb";
+      ovCtx.lineWidth = 1.5;
+      ovCtx.setLineDash([5, 3]);
+      ovCtx.strokeRect(dx - 2, dy - 2, dw + 4, dh + 4);
+      ovCtx.restore();
+    }
+
+    async function showQrPage(n) {
+      if (!jsDoc) return;
+      pageNum = Math.max(1, Math.min(total, n));
+      await renderPdfPage(jsDoc, pageNum, 1.0, pdfC);
+      const vp = (await jsDoc.getPage(pageNum)).getViewport({ scale: 1 });
+      vp1Pt = { width: vp.width, height: vp.height };
+      ovC.width = pdfC.width;
+      ovC.height = pdfC.height;
+      ctx.body.querySelector("#qrPgLbl").textContent = `Page ${pageNum} / ${total}`;
+      drawQrOverlay();
+    }
+
+    // Drag or click directly on PDF canvas to place QR
+    let qrDrag = false;
+    const placeQr = (e) => {
+      const r = ovC.getBoundingClientRect();
+      nx = Math.max(0.05, Math.min(0.95, (e.clientX - r.left) / r.width));
+      ny = Math.max(0.05, Math.min(0.95, (e.clientY - r.top) / r.height));
+      drawQrOverlay();
+    };
+    ovC.addEventListener("pointerdown", (e) => { if (!jsDoc) return; qrDrag = true; ovC.style.cursor = "grabbing"; ovC.setPointerCapture(e.pointerId); placeQr(e); });
+    ovC.addEventListener("pointermove", (e) => { if (qrDrag) placeQr(e); });
+    ovC.addEventListener("pointerup", () => { qrDrag = false; ovC.style.cursor = "grab"; });
+
+    ctx.body.querySelectorAll("[data-qr-col]").forEach((sw) => {
+      sw.addEventListener("click", () => {
+        ctx.body.querySelectorAll("[data-qr-col]").forEach((s) => s.classList.toggle("active", s === sw));
+        ctx.body.querySelector("#qrFgCol").value = sw.dataset.qrCol;
+        renderPatternQrCanvas();
+      });
+    });
+    ctx.body.querySelectorAll("[data-qr-pos]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const [x, y] = btn.dataset.qrPos.split(",").map(Number);
+        nx = x; ny = y;
+        drawQrOverlay();
+      });
+    });
+    ["qrText","qrPattern","qrFgCol","qrBgCol","qrBoxStyle","qrCaption"].forEach((k) => {
+      const el = ctx.body.querySelector("#" + k);
+      if (el) { el.addEventListener("input", renderPatternQrCanvas); el.addEventListener("change", renderPatternQrCanvas); }
+    });
+    ["qrSize","qrOp"].forEach((k) => {
+      const el = ctx.body.querySelector("#" + k);
+      if (el) el.addEventListener("input", drawQrOverlay);
+    });
+    ctx.body.querySelector("#qrPrevPg").addEventListener("click", () => showQrPage(pageNum - 1));
+    ctx.body.querySelector("#qrNextPg").addEventListener("click", () => showQrPage(pageNum + 1));
+
+    renderPatternQrCanvas();
+
+    wireFilePicker(tool, ctx, async (files) => {
       file = files[0] || null;
-      setStatus(statusEl, file ? `Ready: ${file.name}` : "Choose a PDF file above.");
+      if (!file) {
+        jsDoc = null;
+        ctx.body.querySelector("#qrEmpty").style.display = "flex";
+        ctx.body.querySelector("#qrStack").style.display = "none";
+        setStatus(statusEl, "Choose a PDF file above.");
+        return;
+      }
+      try {
+        jsDoc = await openPdfJs(await readBytes(file));
+        total = jsDoc.numPages;
+        ctx.body.querySelector("#qrEmpty").style.display = "none";
+        ctx.body.querySelector("#qrStack").style.display = "inline-block";
+        await showQrPage(1);
+        renderPatternQrCanvas();
+        setStatus(statusEl, `Loaded ${file.name} (${total} page(s)). Drag the QR code to exact position!`, "success");
+      } catch (err) {
+        setStatus(statusEl, err.message || "Could not open PDF.", "error");
+      }
     });
 
     ctx.body.querySelector("#qrBtn").addEventListener("click", async () => {
       if (!file) { setStatus(statusEl, "Select a PDF first.", "error"); return; }
       try {
-        const c = buildQrCanvas(ctx.body.querySelector("#qrText").value);
+        const c = renderPatternQrCanvas();
         if (!c) throw new Error("QR library still loading.");
-        const { PDFDocument, StandardFonts, rgb } = ensurePdfLib();
+        const { PDFDocument } = ensurePdfLib();
         const doc = await PDFDocument.load(await readBytes(file), { ignoreEncryption: true });
-        const fBold = await doc.embedFont(StandardFonts.HelveticaBold);
         const img = await doc.embedPng(c.toDataURL("image/png"));
-        const sz = Number(ctx.body.querySelector("#qrSize").value) || 90;
-        const pos = ctx.body.querySelector("#qrPos").value;
+        const szPt = Number(ctx.body.querySelector("#qrSize").value) || 95;
+        const op = Math.max(0.25, Math.min(1, (Number(ctx.body.querySelector("#qrOp").value) || 100) / 100));
         const scope = ctx.body.querySelector("#qrScope").value;
-        const bs = ctx.body.querySelector("#qrBoxStyle")?.value || "boxed";
-        const bc01 = hexToRgb01(ctx.body.querySelector("#qrBoxCol")?.value || "#1e293b");
-        const bc = rgb(bc01.r, bc01.g, bc01.b);
-        const cap = (ctx.body.querySelector("#qrCaption")?.value || "").trim();
-        const pad = bs === "plain" ? 0 : 8;
-        const capH = bs !== "plain" && cap ? 14 : 0;
-        const pages = scope === "all" ? doc.getPages() : [doc.getPage(0)];
-        pages.forEach((pg) => {
+        const targets = scope === "all" ? doc.getPages() : scope === "current" ? [doc.getPage(pageNum - 1)] : [doc.getPage(0)];
+        targets.forEach((pg) => {
           const { width, height } = pg.getSize();
-          const bw = sz + pad * 2, bh = sz + pad * 2 + capH;
-          const bx = pos.endsWith("r") ? width - bw - 20 : 20;
-          const by = pos.startsWith("t") ? height - bh - 20 : 20;
-          if (bs !== "plain") {
-            pg.drawRectangle({ x: bx, y: by, width: bw, height: bh, color: rgb(1, 1, 1), borderColor: bc, borderWidth: 1.4 });
-            if (bs === "double-box") {
-              pg.drawRectangle({ x: bx + 3, y: by + 3, width: bw - 6, height: bh - 6, borderColor: bc, borderWidth: 0.7 });
-            }
-          }
-          pg.drawImage(img, { x: bx + pad, y: by + pad + capH, width: sz, height: sz });
-          if (bs !== "plain" && cap) {
-            pg.drawText(cap.slice(0, 26), { x: bx + pad, y: by + 6, size: 8, font: fBold, color: bc });
-          }
+          const dw = szPt;
+          const dh = dw * (c.height / c.width);
+          const x = nx * width - dw / 2;
+          const y = height - ny * height - dh / 2;
+          pg.drawImage(img, { x, y, width: dw, height: dh, opacity: op });
         });
-        downloadBytes(await doc.save(), `${baseName(file.name)}-qr.pdf`);
-        setStatus(statusEl, "QR code stamped & PDF downloaded!", "success");
+        const out = await doc.save({ useObjectStreams: true });
+        downloadBytes(out, `${baseName(file.name)}-qr.pdf`);
+        setStatus(statusEl, `QR code stamped (${fmtSize(out.length)})!`, "success");
       } catch (err) {
         setStatus(statusEl, err.message, "error");
       }

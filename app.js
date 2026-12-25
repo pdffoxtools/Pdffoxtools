@@ -718,7 +718,7 @@
 
         <section class="tool-hero">
           <div class="tool-hero-icon">
-            <img src="${escapeHtml(tool.icon)}" alt="${escapeHtml(dispName)}" width="70" height="70" decoding="async" />
+            <img class="${toolAnimClass(tool.id)}" src="${escapeHtml(tool.icon)}" alt="${escapeHtml(dispName)}" width="70" height="70" decoding="async" />
           </div>
           <h1>${escapeHtml(dispName)}</h1>
           <p class="tool-hero-desc">${escapeHtml(toolDisplayDesc(tool))}</p>
@@ -760,7 +760,7 @@
             <div class="studio-header">
               <div class="studio-header-left">
                 <div class="studio-fox">
-                  <img src="${escapeHtml(tool.icon)}" alt="${escapeHtml(tool.name)}" />
+                  <img class="${toolAnimClass(tool.id)}" src="${escapeHtml(tool.icon)}" alt="${escapeHtml(tool.name)}" />
                 </div>
                 <div>
                   <div class="studio-title">${escapeHtml(dispName)} — ${escapeHtml(t("studioSuffix"))}</div>
