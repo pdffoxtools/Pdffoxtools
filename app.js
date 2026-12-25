@@ -1,0 +1,990 @@
+/* PDFFoxTools — Router, State, Favorites, Dark Mode, i18n & UI Shell */
+(function () {
+  "use strict";
+
+  const LS_FAVS = "pdffox_favorites_v1";
+  const LS_THEME = "pdffox_theme_v1";
+  const LS_LANG = "pdffox_lang_v1";
+
+  const state = {
+    lang: localStorage.getItem(LS_LANG) || "en",
+    theme: localStorage.getItem(LS_THEME) || "light",
+    favorites: loadFavorites(),
+    searchQuery: "",
+    activeCategory: "all"
+  };
+
+  function loadFavorites() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LS_FAVS) || "null");
+      if (Array.isArray(saved)) return saved;
+    } catch (_) {}
+    return [...window.PDFFOX_DEFAULT_FAVORITES];
+  }
+
+  function saveFavorites() {
+    try {
+      localStorage.setItem(LS_FAVS, JSON.stringify(state.favorites));
+    } catch (_) {}
+  }
+
+  function activeDict() {
+    return window.PDFFOX_I18N[state.lang] || window.PDFFOX_I18N.en;
+  }
+
+  function t(key) {
+    const dict = activeDict();
+    return dict[key] !== undefined ? dict[key] : (window.PDFFOX_I18N.en[key] || key);
+  }
+
+  function catLabel(catId) {
+    const dict = activeDict();
+    return (dict.categories && dict.categories[catId]) || (window.PDFFOX_I18N.en.categories && window.PDFFOX_I18N.en.categories[catId]) || catId;
+  }
+
+  function goHome() {
+    state.searchQuery = "";
+    if (location.hash === "#/" || location.hash === "") {
+      renderRoute();
+    } else {
+      location.hash = "#/";
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  window.pdffoxGoHome = goHome;
+
+  function openInfoModal(key) {
+    const modal = document.getElementById("infoModal");
+    const titleEl = document.getElementById("infoModalTitle");
+    const bodyEl = document.getElementById("infoModalBody");
+    if (!modal || !titleEl || !bodyEl) return;
+    const dict = activeDict();
+    const enModals = window.PDFFOX_I18N.en.modals || {};
+    const entry = (dict.modals && dict.modals[key]) || enModals[key];
+    if (!entry) return;
+    titleEl.textContent = entry.title;
+    bodyEl.innerHTML = entry.html;
+    modal.hidden = false;
+  }
+
+  function closeInfoModal() {
+    const modal = document.getElementById("infoModal");
+    if (modal) modal.hidden = true;
+  }
+
+  function populateLanguageSelect() {
+    const langSelect = document.getElementById("langSelect");
+    if (!langSelect || !Array.isArray(window.PDFFOX_LANGUAGES)) return;
+    langSelect.innerHTML = window.PDFFOX_LANGUAGES
+      .map((l) => `<option value="${escapeHtml(l.code)}">${escapeHtml(l.label)}</option>`)
+      .join("");
+    langSelect.value = state.lang;
+  }
+
+  function bindBrandButtons(root) {
+    (root || document).querySelectorAll("[data-go-home]").forEach((el) => {
+      if (el.dataset.homeBound) return;
+      el.dataset.homeBound = "1";
+      el.addEventListener("click", (e) => {
+        e.preventDefault();
+        goHome();
+      });
+    });
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  let toastTimer = null;
+  window.showToast = function showToast(msg) {
+    const el = document.getElementById("toast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  };
+
+  function applyTheme() {
+    document.documentElement.setAttribute("data-theme", state.theme);
+    const moon = document.getElementById("themeIconMoon");
+    const sun = document.getElementById("themeIconSun");
+    if (moon && sun) {
+      moon.style.display = state.theme === "dark" ? "none" : "block";
+      sun.style.display = state.theme === "dark" ? "block" : "none";
+    }
+  }
+
+  window.pdffoxT = t;
+  window.pdffoxOpenModal = openInfoModal;
+
+  function toolAnimClass(id) {
+    if (["merge-pdf", "alternate-mix-pdfs", "create-booklet"].includes(id)) return "anim-squeeze";
+    if (["split-pdf", "split-every-page", "remove-pdf-pages", "crop-pdf", "extract-pdf-pages"].includes(id)) return "anim-snip";
+    if (["rotate-pdf-pages", "reverse-pdf-order", "rearrange-pdf-pages", "organize-pdf", "rotate-flip-image"].includes(id)) return "anim-spin";
+    if (["compress-pdf", "compress-image-kb", "web-optimize-pdf"].includes(id)) return "anim-squish";
+    if (["edit-pdf", "sign-pdf", "create-invoice", "create-pdf", "txt-to-pdf", "markdown-to-pdf", "edit-pdf-metadata"].includes(id)) return "anim-write";
+    if (["add-watermark", "qr-code-pdf", "protect-pdf", "redact-pdf", "unlock-pdf", "flatten-pdf"].includes(id)) return "anim-stamp";
+    if (["passport-photo-maker", "exam-signature-resizer", "pdf-snapshot", "scan-to-pdf", "pdf-to-jpg", "pdf-to-png"].includes(id)) return "anim-flash";
+    return "anim-hop";
+  }
+
+  function applyDirection() {
+    const dict = activeDict();
+    document.documentElement.lang = state.lang;
+    document.documentElement.setAttribute("dir", dict.rtl ? "rtl" : "ltr");
+  }
+
+  function getSuggestMatches(query) {
+    const q = (query || "").trim().toLowerCase();
+    if (!q) return [];
+    const prefix = [];
+    const contains = [];
+    window.PDFFOX_TOOLS.forEach((tool) => {
+      const name = toolDisplayName(tool).toLowerCase();
+      const enName = tool.name.toLowerCase();
+      if (name.startsWith(q) || enName.startsWith(q)) prefix.push(tool);
+      else if (name.includes(q) || enName.includes(q) || tool.id.includes(q) || tool.category.includes(q)) contains.push(tool);
+    });
+    prefix.sort((a, b) => a.name.localeCompare(b.name));
+    contains.sort((a, b) => a.name.localeCompare(b.name));
+    return prefix.concat(contains).slice(0, 8);
+  }
+
+  function attachAutocomplete(inputEl, dropdownEl) {
+    if (!inputEl || !dropdownEl) return;
+    let activeIdx = -1;
+    let items = [];
+
+    function hide() {
+      dropdownEl.hidden = true;
+      dropdownEl.innerHTML = "";
+      activeIdx = -1;
+    }
+
+    function openTool(id) {
+      hide();
+      inputEl.blur();
+      location.hash = "#/" + id;
+    }
+
+    function render(q) {
+      if (!q.trim()) { hide(); return; }
+      items = getSuggestMatches(q);
+      activeIdx = -1;
+      if (!items.length) {
+        dropdownEl.innerHTML = `<div class="suggest-empty">${escapeHtml(t("noResults"))}</div>`;
+        dropdownEl.hidden = false;
+        return;
+      }
+      dropdownEl.innerHTML = items.map((tool, i) => `
+        <button type="button" class="suggest-item" data-sidx="${i}" data-tip-name="${escapeHtml(toolDisplayName(tool))}" data-tip-cat="${escapeHtml(catLabel(tool.category))}">
+          <img src="${escapeHtml(tool.icon)}" alt="${escapeHtml(toolDisplayName(tool))}" />
+          <span class="suggest-name">${escapeHtml(toolDisplayName(tool))}</span>
+          <span class="suggest-cat">${escapeHtml(catLabel(tool.category))}</span>
+        </button>
+      `).join("");
+      dropdownEl.hidden = false;
+      dropdownEl.querySelectorAll(".suggest-item").forEach((btn) => {
+        btn.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          const tool = items[Number(btn.dataset.sidx)];
+          if (tool) openTool(tool.id);
+        });
+      });
+    }
+
+    inputEl.addEventListener("input", () => render(inputEl.value));
+    inputEl.addEventListener("focus", () => { if (inputEl.value.trim()) render(inputEl.value); });
+    inputEl.addEventListener("blur", () => setTimeout(hide, 150));
+    inputEl.addEventListener("keydown", (e) => {
+      if (dropdownEl.hidden || !items.length) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        activeIdx = (activeIdx + 1) % items.length;
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        activeIdx = (activeIdx - 1 + items.length) % items.length;
+      } else if (e.key === "Enter" && activeIdx >= 0) {
+        e.preventDefault();
+        openTool(items[activeIdx].id);
+        return;
+      } else if (e.key === "Escape") {
+        hide();
+        return;
+      } else {
+        return;
+      }
+      dropdownEl.querySelectorAll(".suggest-item").forEach((b, i) => b.classList.toggle("active", i === activeIdx));
+    });
+  }
+
+  function renderTipBar() {
+    const popular = [
+      { id: "merge-pdf", label: "Merge PDF" },
+      { id: "split-pdf", label: "Split PDF" },
+      { id: "compress-pdf", label: "Compress PDF" },
+      { id: "edit-pdf", label: "Edit PDF" },
+      { id: "sign-pdf", label: "Sign PDF" },
+      { id: "pdf-to-jpg", label: "PDF to JPG" },
+      { id: "images-to-pdf", label: "Images to PDF" },
+      { id: "passport-photo-maker", label: "Passport Photo Maker" },
+      { id: "compress-image-kb", label: "Compress Image KB" },
+      { id: "exam-signature-resizer", label: "Exam Signature Resizer" }
+    ];
+    return `
+      <section class="quick-links-bar" aria-label="Popular tools">
+        <h3>Popular PDF &amp; Image Tools</h3>
+        <p>Jump straight to our most-used browser-based tools — 100% free and processed locally on your device.</p>
+        <div class="quick-links-grid">
+          ${popular.map((p) => `<a class="quick-link-chip" href="tools/${escapeHtml(p.id)}.html">${escapeHtml(p.label)}</a>`).join("")}
+        </div>
+      </section>
+      <div class="ad-slot-box" data-ad-slot="homeBottom" aria-label="Advertisement" hidden></div>
+    `;
+  }
+
+  function bindTipBar(root) {
+    root.querySelectorAll("[data-tip-tool]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.tipTool;
+        if (id) location.hash = "#/" + id;
+      });
+    });
+  }
+
+  function setPageMeta(title, desc, canonicalUrl) {
+    if (title) document.title = title;
+    if (desc) {
+      let meta = document.querySelector('meta[name="description"]');
+      if (!meta) {
+        meta = document.createElement("meta");
+        meta.setAttribute("name", "description");
+        document.head.appendChild(meta);
+      }
+      meta.setAttribute("content", desc);
+    }
+    if (canonicalUrl) {
+      let link = document.querySelector('link[rel="canonical"]');
+      if (!link) {
+        link = document.createElement("link");
+        link.setAttribute("rel", "canonical");
+        document.head.appendChild(link);
+      }
+      link.setAttribute("href", canonicalUrl);
+    }
+  }
+
+  const TOOL_ALIASES = {
+    "annotate-pdf": "edit-pdf",
+    "assemble-pdf": "organize-pdf",
+    "web-optimize-pdf": "compress-pdf",
+    "create-invoice-simple": "create-invoice",
+    "write-pdf": "create-pdf",
+    "extract-pdf-images": "pdf-to-images-zip"
+  };
+
+  function getRelatedTools(tool, count) {
+    const sameCat = window.PDFFOX_TOOLS.filter((x) => x.category === tool.category && x.id !== tool.id);
+    const others = window.PDFFOX_TOOLS.filter((x) => x.category !== tool.category && x.id !== tool.id);
+    return sameCat.concat(others).slice(0, count || 6);
+  }
+
+  function renderFavoritesBlock() {
+    const favTools = state.favorites
+      .map((id) => window.PDFFOX_TOOLS.find((x) => x.id === id))
+      .filter(Boolean);
+    if (!favTools.length) return "";
+    return `
+      <section class="section-block">
+        <div class="section-heading-left">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14l-5-4.87 6.91-1.01L12 2z"/></svg>
+          <span>${escapeHtml(t("favorites"))}</span>
+        </div>
+        <div class="tools-grid">
+          ${favTools.map(renderToolCard).join("")}
+        </div>
+      </section>
+    `;
+  }
+
+  function fmtSizeShort(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(2) + " KB";
+    return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+  }
+
+  function triggerBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 300);
+  }
+
+  /* Universal Green-Bordered Result Panel (Matches Screenshot 2 across ALL 61 tools!) */
+  let currentResult = null;
+  window.pdffoxShowResult = function showResultPanel(blob, filename, mime) {
+    const mount = document.getElementById("resultPanelMount");
+    if (!mount) {
+      triggerBlobDownload(blob, filename);
+      return;
+    }
+    if (currentResult && currentResult.url) URL.revokeObjectURL(currentResult.url);
+    const safeMime = mime || blob.type || "application/octet-stream";
+    const url = URL.createObjectURL(blob);
+    currentResult = { blob, filename, mime: safeMime, url };
+
+    const continueTools = [
+      { id: "compress-pdf", label: "Compress PDF" },
+      { id: "merge-pdf", label: "Merge PDF" },
+      { id: "edit-pdf", label: "Edit PDF" },
+      { id: "sign-pdf", label: "Sign PDF" },
+      { id: "add-watermark", label: "Add watermark" },
+      { id: "pdf-to-jpg", label: "PDF to JPG" },
+      { id: "passport-photo-maker", label: "Passport Photo" }
+    ];
+
+    mount.innerHTML = `
+      <div class="result-panel" id="resultPanel">
+        <div class="result-panel-top">
+          <div class="result-panel-title">${escapeHtml(t("resultReady"))}</div>
+          <div class="result-file-pill">
+            <button type="button" class="result-file-icon-btn" id="resPreviewBtn" title="Preview file">👁</button>
+            <input type="text" id="resFilenameInput" value="${escapeHtml(filename)}" aria-label="Output filename" />
+            <span style="color:var(--text-muted);font-size:0.82rem" title="Edit name">✏️</span>
+          </div>
+          <div class="result-file-size">${fmtSizeShort(blob.size)}</div>
+
+          <div class="result-primary-row">
+            <button type="button" class="btn-result-sub" id="resRestartBtn">
+              <span style="font-size:1rem">↺</span>
+              <span>${escapeHtml(t("restart"))}</span>
+            </button>
+            <button type="button" class="btn-download-blue" id="resDownloadBtn">
+              <span>⬇</span>
+              <span>${escapeHtml(t("download"))}</span>
+            </button>
+            <button type="button" class="btn-result-sub" id="resContinueBtn">
+              <span style="font-size:1rem">→</span>
+              <span>${escapeHtml(t("continueBtn"))}</span>
+            </button>
+          </div>
+
+          <div class="continue-menu" id="resContinueMenu" hidden>
+            ${continueTools.map((ct) => `<button type="button" class="cat-pill" data-next-tool="${escapeHtml(ct.id)}">${escapeHtml(ct.label)}</button>`).join("")}
+          </div>
+        </div>
+
+        <div class="result-share-bar">
+          <button type="button" class="share-bar-btn" id="resGdriveBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2"><polygon points="12 2 2 19 8 19 18 2 12 2"/><polygon points="22 19 16 19 11 10 14 5 22 19"/></svg>
+            <span>${escapeHtml(t("gdrive"))}</span>
+          </button>
+          <button type="button" class="share-bar-btn" id="resDropboxBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2"><polygon points="12 2 6 6 12 10 18 6 12 2"/><polygon points="6 10 12 14 6 18 0 14 6 10"/><polygon points="18 10 24 14 18 18 12 14 18 10"/></svg>
+            <span>${escapeHtml(t("dropbox"))}</span>
+          </button>
+          <button type="button" class="share-bar-btn" id="resShareBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+            <span>${escapeHtml(t("share"))}</span>
+          </button>
+          <button type="button" class="share-bar-btn" id="resPrintBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            <span>${escapeHtml(t("print"))}</span>
+          </button>
+          <button type="button" class="share-bar-btn" id="resEraseBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+            <span>${escapeHtml(t("erase"))}</span>
+          </button>
+          <button type="button" class="share-bar-btn" id="resReportBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#ca8a04" stroke-width="2"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+            <span>${escapeHtml(t("reportProblem"))}</span>
+          </button>
+        </div>
+      </div>
+    `;
+
+    const nameInput = mount.querySelector("#resFilenameInput");
+    const getName = () => (nameInput.value || filename).trim() || filename;
+
+    mount.querySelector("#resDownloadBtn").addEventListener("click", () => {
+      triggerBlobDownload(currentResult.blob, getName());
+      window.showToast("Downloaded " + getName());
+    });
+    mount.querySelector("#resPreviewBtn").addEventListener("click", () => {
+      window.open(currentResult.url, "_blank");
+    });
+    mount.querySelector("#resRestartBtn").addEventListener("click", () => {
+      renderRoute();
+    });
+    mount.querySelector("#resContinueBtn").addEventListener("click", () => {
+      const menu = mount.querySelector("#resContinueMenu");
+      menu.hidden = !menu.hidden;
+    });
+    mount.querySelectorAll("[data-next-tool]").forEach((b) => {
+      b.addEventListener("click", () => { location.hash = "#/" + b.dataset.nextTool; });
+    });
+    mount.querySelector("#resGdriveBtn").addEventListener("click", () => {
+      triggerBlobDownload(currentResult.blob, getName());
+      window.open("https://drive.google.com/drive/my-drive", "_blank");
+      window.showToast("File saved locally — upload it in Google Drive.");
+    });
+    mount.querySelector("#resDropboxBtn").addEventListener("click", () => {
+      triggerBlobDownload(currentResult.blob, getName());
+      window.open("https://www.dropbox.com/home", "_blank");
+      window.showToast("File saved locally — upload it in Dropbox.");
+    });
+    mount.querySelector("#resShareBtn").addEventListener("click", async () => {
+      try {
+        const f = new File([currentResult.blob], getName(), { type: currentResult.mime });
+        if (navigator.canShare && navigator.canShare({ files: [f] })) {
+          await navigator.share({ files: [f], title: getName() });
+          return;
+        }
+      } catch (_) {}
+      navigator.clipboard?.writeText(location.href);
+      window.showToast("Link copied — download file to share directly.");
+    });
+    mount.querySelector("#resPrintBtn").addEventListener("click", () => {
+      const w = window.open(currentResult.url, "_blank");
+      if (w) setTimeout(() => { try { w.print(); } catch (_) {} }, 500);
+      else window.showToast("Allow popups to print this file.");
+    });
+    mount.querySelector("#resEraseBtn").addEventListener("click", () => {
+      if (currentResult && currentResult.url) URL.revokeObjectURL(currentResult.url);
+      currentResult = null;
+      mount.innerHTML = "";
+      window.showToast("File cleared from browser memory.");
+    });
+    mount.querySelector("#resReportBtn").addEventListener("click", () => {
+      openInfoModal("contact");
+    });
+
+    mount.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  function applyStaticI18n() {
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      el.textContent = t(el.dataset.i18n);
+    });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+      el.setAttribute("placeholder", t(el.dataset.i18nPlaceholder));
+    });
+    const langSelect = document.getElementById("langSelect");
+    if (langSelect) langSelect.value = state.lang;
+  }
+
+  function starSvg(active) {
+    return active
+      ? '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14l-5-4.87 6.91-1.01L12 2z"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14l-5-4.87 6.91-1.01L12 2z"/></svg>';
+  }
+
+  function toolDisplayName(tool) {
+    if (typeof window.pdffoxToolName === "function") return window.pdffoxToolName(tool, state.lang);
+    return tool.name;
+  }
+
+  function renderToolCard(tool) {
+    const isFav = state.favorites.includes(tool.id);
+    const label = escapeHtml(toolDisplayName(tool));
+    return `
+      <div class="tool-card" data-tool-id="${escapeHtml(tool.id)}" data-tip-name="${label}" data-tip-cat="${escapeHtml(catLabel(tool.category))}" role="link" tabindex="0">
+        <button type="button" class="fav-btn ${isFav ? "active" : ""}" data-fav-id="${escapeHtml(tool.id)}" aria-label="Toggle favorite ${label}" title="${isFav ? "Remove favorite" : "Add to favorites"}">
+          ${starSvg(isFav)}
+        </button>
+        <div class="tool-card-icon">
+          <img class="${toolAnimClass(tool.id)}" src="${escapeHtml(tool.icon)}" alt="${label}" width="54" height="54" loading="lazy" decoding="async" />
+        </div>
+        <div class="tool-card-title">${label}</div>
+      </div>
+    `;
+  }
+
+  function bindCardEvents(root) {
+    root.querySelectorAll(".tool-card").forEach((card) => {
+      card.addEventListener("click", (e) => {
+        if (e.target.closest(".fav-btn")) return;
+        const id = card.dataset.toolId;
+        if (id) location.hash = "#/" + id;
+      });
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          const id = card.dataset.toolId;
+          if (id) location.hash = "#/" + id;
+        }
+      });
+    });
+
+    root.querySelectorAll(".fav-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.favId;
+        if (!id) return;
+        const idx = state.favorites.indexOf(id);
+        if (idx >= 0) {
+          state.favorites.splice(idx, 1);
+          window.showToast(t("removedFav"));
+        } else {
+          state.favorites.push(id);
+          window.showToast(t("addedFav"));
+        }
+        saveFavorites();
+        renderRoute();
+      });
+    });
+  }
+
+  function getFilteredTools(query) {
+    const q = (query || "").trim().toLowerCase();
+    if (!q) return window.PDFFOX_TOOLS;
+    return window.PDFFOX_TOOLS.filter((tool) => {
+      return (
+        toolDisplayName(tool).toLowerCase().includes(q) ||
+        tool.name.toLowerCase().includes(q) ||
+        tool.desc.toLowerCase().includes(q) ||
+        tool.category.toLowerCase().includes(q) ||
+        tool.id.toLowerCase().includes(q)
+      );
+    });
+  }
+
+  function renderHome(app) {
+    setPageMeta(
+      "PDFFoxTools — Free Online PDF, Editor & Passport Photo Tools",
+      "Free and easy to use PDF, Editor, Image & Passport Photo tools running 100% locally in your browser. Merge, split, edit, compress, sign PDFs and make passport photos privately with zero uploads.",
+      "https://pdffoxtools.com/"
+    );
+    const navAll = document.getElementById("navAllTools");
+    if (navAll) navAll.classList.remove("active");
+
+    const q = state.searchQuery;
+    const filtered = getFilteredTools(q);
+    const showFavs = !q.trim();
+
+    app.innerHTML = `
+      <section class="hero">
+        <h1><button type="button" class="brand-btn-hero" data-go-home title="PDFFoxTools Home">${escapeHtml(t("heroTitle"))}</button></h1>
+        <p class="hero-subtitle">${escapeHtml(t("heroSubtitle"))}</p>
+        <div class="privacy-highlight-bar" role="note">
+          <span class="phb-icon" aria-hidden="true">🔒</span>
+          <span><strong>100% Local Privacy:</strong> Your files never leave your device — every PDF and image tool runs directly inside your browser with zero server uploads.</span>
+        </div>
+        <div class="search-box">
+          <input type="text" id="toolSearchInput" placeholder="${escapeHtml(t("searchPlaceholder"))}" value="${escapeHtml(q)}" autocomplete="off" />
+          <button type="button" id="searchClearBtn" class="search-clear ${q ? "visible" : ""}" aria-label="Clear search">&times;</button>
+          <div class="search-suggest-dropdown" id="heroSearchSuggest" hidden></div>
+        </div>
+      </section>
+
+      ${showFavs ? renderFavoritesBlock() : ""}
+
+      <section class="section-block" id="mainToolsSection">
+        ${filtered.length
+          ? `<div class="tools-grid">${filtered.map(renderToolCard).join("")}</div>`
+          : `<div class="empty-state">${escapeHtml(t("noResults"))}</div>`
+        }
+      </section>
+
+      ${renderTipBar()}
+    `;
+
+    bindCardEvents(app);
+    bindBrandButtons(app);
+    bindTipBar(app);
+    if (window.PDFFOX_ADS) window.PDFFOX_ADS.init(app);
+
+    const searchInput = document.getElementById("toolSearchInput");
+    const heroSuggest = document.getElementById("heroSearchSuggest");
+    const clearBtn = document.getElementById("searchClearBtn");
+    attachAutocomplete(searchInput, heroSuggest);
+    if (searchInput) {
+      searchInput.addEventListener("input", () => {
+        state.searchQuery = searchInput.value;
+        const gridSec = document.getElementById("mainToolsSection");
+        const list = getFilteredTools(state.searchQuery);
+        if (clearBtn) clearBtn.classList.toggle("visible", !!state.searchQuery);
+        if (gridSec) {
+          gridSec.innerHTML = list.length
+            ? `<div class="tools-grid">${list.map(renderToolCard).join("")}</div>`
+            : `<div class="empty-state">${escapeHtml(t("noResults"))}</div>`;
+          bindCardEvents(gridSec);
+        }
+      });
+    }
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => {
+        state.searchQuery = "";
+        renderHome(app);
+        const refreshed = document.getElementById("toolSearchInput");
+        if (refreshed) refreshed.focus();
+      });
+    }
+  }
+
+  function renderAllTools(app) {
+    setPageMeta(
+      "All Free PDF, Image & Passport Photo Tools — PDFFoxTools",
+      "Browse all free browser-based PDF, document, image, invoice, and passport photo tools on PDFFoxTools. 100% private local processing.",
+      "https://pdffoxtools.com/all-tools.html"
+    );
+    const navAll = document.getElementById("navAllTools");
+    if (navAll) navAll.classList.add("active");
+
+    const cats = window.PDFFOX_CATEGORIES;
+    app.innerHTML = `
+      <a href="#/" class="back-link">${escapeHtml(t("backToHome"))}</a>
+      <h1 class="page-title-center">${escapeHtml(t("allTools"))}</h1>
+      <div class="category-pills" id="categoryPills">
+        ${cats.map((c) => `
+          <button type="button" class="cat-pill ${state.activeCategory === c.id ? "active" : ""}" data-cat="${escapeHtml(c.id)}">
+            ${escapeHtml(catLabel(c.id))}
+          </button>
+        `).join("")}
+      </div>
+      ${renderFavoritesBlock()}
+      <div id="allCategoriesContainer">
+        ${cats.map((c) => {
+          const items = window.PDFFOX_TOOLS.filter((x) => x.category === c.id);
+          if (!items.length) return "";
+          return `
+            <section class="section-block" id="cat-${escapeHtml(c.id)}">
+              <h2 class="section-heading-center">${escapeHtml(catLabel(c.id))}</h2>
+              <div class="tools-grid">
+                ${items.map(renderToolCard).join("")}
+              </div>
+            </section>
+          `;
+        }).join("")}
+      </div>
+      ${renderTipBar()}
+    `;
+
+    bindCardEvents(app);
+    bindBrandButtons(app);
+    bindTipBar(app);
+    if (window.PDFFOX_ADS) window.PDFFOX_ADS.init(app);
+
+    app.querySelectorAll(".cat-pill").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        const cid = pill.dataset.cat;
+        state.activeCategory = cid;
+        app.querySelectorAll(".cat-pill").forEach((p) => p.classList.toggle("active", p.dataset.cat === cid));
+        const target = document.getElementById("cat-" + cid);
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
+  }
+
+  function renderToolPage(app, tool) {
+    const dispName = toolDisplayName(tool);
+    setPageMeta(
+      `${tool.name} Online Free — 100% Private | PDFFoxTools`,
+      `${tool.desc} Runs locally in your browser with zero file uploads on PDFFoxTools.`,
+      `https://pdffoxtools.com/tools/${tool.id}.html`
+    );
+    const navAll = document.getElementById("navAllTools");
+    if (navAll) navAll.classList.remove("active");
+
+    const wideTools = ["edit-pdf", "create-invoice", "create-e-invoice", "compare-pdfs", "rearrange-pdf-pages", "organize-pdf", "remove-pdf-pages", "extract-pdf-pages", "passport-photo-maker", "photo-collage"];
+    const wideClass = wideTools.includes(tool.id) ? "tool-page-wide" : "";
+
+    const howQ = (state.lang === "hi" || state.lang === "mr")
+      ? `${dispName} ${t("faqHowSuffix")}`
+      : `${t("faqHowPrefix")} ${dispName} ${t("faqHowSuffix")}`;
+    const related = getRelatedTools(tool, 6);
+
+    app.innerHTML = `
+      <div class="tool-page ${wideClass}">
+        <a href="#/" class="back-link">${escapeHtml(t("backToHome"))}</a>
+
+        <section class="tool-hero">
+          <div class="tool-hero-icon">
+            <img src="${escapeHtml(tool.icon)}" alt="${escapeHtml(dispName)}" width="70" height="70" decoding="async" />
+          </div>
+          <h1>${escapeHtml(dispName)}</h1>
+          <p class="tool-hero-desc">${escapeHtml(tool.desc)}</p>
+          <div class="trust-row">
+            <span>${escapeHtml(t("free"))}</span>
+            <span>${escapeHtml(t("online"))}</span>
+            <span>${escapeHtml(t("noLimits"))}</span>
+            <span>${escapeHtml(t("secure"))}</span>
+          </div>
+          <div class="privacy-highlight-bar privacy-highlight-compact" role="note">
+            <span class="phb-icon" aria-hidden="true">🛡️</span>
+            <span><strong>100% Local Privacy Guarantee:</strong> Your files are processed right inside your browser memory. Nothing is uploaded, logged, or saved on any server.</span>
+          </div>
+        </section>
+
+        <section class="dropzone-shell" id="dropzoneShell">
+          <div class="protection-badge">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            </svg>
+            <span>${escapeHtml(t("fileProtection"))}</span>
+          </div>
+
+          ${!tool.noDropzonePrompt ? `
+            <div class="choose-files-wrap">
+              <button type="button" class="btn-choose" id="chooseFilesBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                </svg>
+                <span>${escapeHtml(tool.multiple ? t("chooseFiles") : t("chooseFile"))}</span>
+              </button>
+              <input type="file" id="toolFileInput" class="file-input-hidden" ${tool.accept ? `accept="${escapeHtml(tool.accept)}"` : ""} ${tool.multiple ? "multiple" : ""} />
+            </div>
+            <div class="drop-hint">${escapeHtml(t("dropHint"))}</div>
+            <div class="selected-files-list" id="selectedFilesList"></div>
+          ` : ""}
+
+          <div class="studio-card" id="studioMount">
+            <div class="studio-header">
+              <div class="studio-header-left">
+                <div class="studio-fox">
+                  <img src="${escapeHtml(tool.icon)}" alt="${escapeHtml(tool.name)}" />
+                </div>
+                <div>
+                  <div class="studio-title">${escapeHtml(dispName)} — ${escapeHtml(t("studioSuffix"))}</div>
+                  <div class="studio-subtitle">${escapeHtml(tool.studioSubtitle || tool.desc)}</div>
+                </div>
+              </div>
+              <button type="button" class="studio-brand-pill" data-go-home title="Back to PDFFoxTools Home">PDFFoxTools</button>
+            </div>
+            <div id="studioBody"></div>
+          </div>
+          <div id="resultPanelMount"></div>
+        </section>
+
+        <div class="rating-pill-wrap">
+          <div class="rating-pill">
+            <span class="rating-stars">★★★★★</span>
+            <span>${escapeHtml(t("localBadge"))}</span>
+          </div>
+        </div>
+
+        <section class="info-tabs-card" aria-label="${escapeHtml(t("infoTitle"))}">
+          <div class="info-tab-bar" role="tablist">
+            <button type="button" class="info-tab-btn active" role="tab" aria-selected="true" data-info-tab="manual">
+              📘 ${escapeHtml(t("tabManual"))}
+            </button>
+            <button type="button" class="info-tab-btn" role="tab" aria-selected="false" data-info-tab="security">
+              🔒 ${escapeHtml(t("tabSecurity"))}
+            </button>
+          </div>
+          <div class="info-tab-pane" data-info-pane="manual">
+            <div class="faq-q">${escapeHtml(howQ)}</div>
+            <div class="faq-a">${escapeHtml(tool.desc)}</div>
+            <ol class="manual-steps">
+              <li>${escapeHtml(t("manualStep1"))}</li>
+              <li>${escapeHtml(t("manualStep2"))}</li>
+              <li>${escapeHtml(t("manualStep3"))}</li>
+            </ol>
+            <p class="faq-a">${escapeHtml(t("manualTip"))}</p>
+          </div>
+          <div class="info-tab-pane" data-info-pane="security" hidden>
+            <div class="faq-q">${escapeHtml(t("faqSafeQ"))}</div>
+            <div class="faq-a">${escapeHtml(t("faqSafeA"))}</div>
+            <div class="privacy-grid">
+              <div class="privacy-box">
+                <h3>${escapeHtml(t("secCard1Title"))}</h3>
+                <p>${escapeHtml(t("secCard1Body"))}</p>
+              </div>
+              <div class="privacy-box">
+                <h3>${escapeHtml(t("secCard2Title"))}</h3>
+                <p>${escapeHtml(t("secCard2Body"))}</p>
+              </div>
+              <div class="privacy-box">
+                <h3>${escapeHtml(t("secCard3Title"))}</h3>
+                <p>${escapeHtml(t("secCard3Body"))}</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="related-tools-card" aria-label="Related tools">
+          <h2>Related Free Tools</h2>
+          <div class="quick-links-grid">
+            ${related.map((rt) => `<a class="quick-link-chip" href="tools/${escapeHtml(rt.id)}.html">${escapeHtml(rt.name)}</a>`).join("")}
+            <a class="quick-link-chip" href="all-tools.html">Browse All Tools →</a>
+          </div>
+        </section>
+
+        <div class="ad-slot-box" data-ad-slot="toolBelowInfo" aria-label="Advertisement" hidden></div>
+      </div>
+    `;
+
+    bindBrandButtons(app);
+    if (window.PDFFOX_ADS) window.PDFFOX_ADS.init(app);
+
+    app.querySelectorAll("[data-info-tab]").forEach((tabBtn) => {
+      tabBtn.addEventListener("click", () => {
+        const key = tabBtn.dataset.infoTab;
+        app.querySelectorAll("[data-info-tab]").forEach((b) => {
+          const active = b.dataset.infoTab === key;
+          b.classList.toggle("active", active);
+          b.setAttribute("aria-selected", active ? "true" : "false");
+        });
+        app.querySelectorAll("[data-info-pane]").forEach((pane) => {
+          pane.hidden = pane.dataset.infoPane !== key;
+        });
+      });
+    });
+
+    // Initialize interactive tool studio
+    if (window.PDFFOX_STUDIOS && typeof window.PDFFOX_STUDIOS.mount === "function") {
+      window.PDFFOX_STUDIOS.mount(tool, {
+        dropzone: document.getElementById("dropzoneShell"),
+        chooseBtn: document.getElementById("chooseFilesBtn"),
+        fileInput: document.getElementById("toolFileInput"),
+        fileList: document.getElementById("selectedFilesList"),
+        body: document.getElementById("studioBody")
+      });
+    }
+  }
+
+  function renderRoute() {
+    const app = document.getElementById("app");
+    if (!app) return;
+
+    const rawHash = (location.hash || "#/").replace(/^#\/?/, "").split("?")[0].trim();
+    const resolvedHash = TOOL_ALIASES[rawHash] || rawHash;
+
+    if (!resolvedHash) {
+      renderHome(app);
+      return;
+    }
+
+    if (resolvedHash === "all-tools") {
+      renderAllTools(app);
+      window.scrollTo(0, 0);
+      return;
+    }
+
+    const tool = window.PDFFOX_TOOLS.find((x) => x.id === resolvedHash);
+    if (tool) {
+      renderToolPage(app, tool);
+      window.scrollTo(0, 0);
+      return;
+    }
+
+    renderHome(app);
+  }
+
+  function init() {
+    populateLanguageSelect();
+    applyTheme();
+    applyDirection();
+    applyStaticI18n();
+    bindBrandButtons(document);
+    attachAutocomplete(document.getElementById("headerSearchInput"), document.getElementById("headerSearchSuggest"));
+
+    // Global Cursor-Follow Tool Name Tooltip Popup (Desktop Mouse Only — Auto-dismisses cleanly)
+    const tipEl = document.getElementById("foxTooltip");
+    if (tipEl) {
+      let currentTarget = null;
+      function hideTip() {
+        currentTarget = null;
+        tipEl.hidden = true;
+      }
+      function positionTip(x, y) {
+        const pad = 16;
+        const w = tipEl.offsetWidth || 160;
+        const h = tipEl.offsetHeight || 40;
+        let left = x + pad;
+        let top = y + pad;
+        if (left + w + 8 > window.innerWidth) left = Math.max(8, x - w - pad);
+        if (top + h + 8 > window.innerHeight) top = Math.max(8, y - h - pad);
+        tipEl.style.left = left + "px";
+        tipEl.style.top = top + "px";
+      }
+      document.addEventListener("pointermove", (e) => {
+        if (e.pointerType !== "mouse") { hideTip(); return; }
+        const card = e.target.closest("[data-tip-name]");
+        if (!card) {
+          if (currentTarget) hideTip();
+          return;
+        }
+        if (card !== currentTarget) {
+          currentTarget = card;
+          const nm = card.dataset.tipName || "";
+          const ct = card.dataset.tipCat || "";
+          tipEl.innerHTML = `<span>${escapeHtml(nm)}</span>${ct ? `<span class="fox-tooltip-cat">${escapeHtml(ct)}</span>` : ""}`;
+          tipEl.hidden = false;
+        }
+        positionTip(e.clientX, e.clientY);
+      }, { passive: true });
+      document.addEventListener("pointerout", (e) => {
+        if (!e.relatedTarget) hideTip();
+      }, { passive: true });
+      ["pointerdown", "pointercancel", "click", "scroll", "keydown", "blur", "visibilitychange"].forEach((ev) => {
+        window.addEventListener(ev, hideTip, { passive: true });
+      });
+      window.addEventListener("hashchange", hideTip);
+    }
+
+    // Footer info modals
+    document.querySelectorAll("[data-modal]").forEach((btn) => {
+      btn.addEventListener("click", () => openInfoModal(btn.dataset.modal));
+    });
+    const modal = document.getElementById("infoModal");
+    const closeBtn = document.getElementById("infoModalClose");
+    if (closeBtn) closeBtn.addEventListener("click", closeInfoModal);
+    if (modal) {
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) closeInfoModal();
+      });
+    }
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeInfoModal();
+    });
+
+    // Configure pdf.js worker
+    if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    }
+
+    const themeBtn = document.getElementById("themeToggle");
+    if (themeBtn) {
+      themeBtn.addEventListener("click", () => {
+        state.theme = state.theme === "dark" ? "light" : "dark";
+        localStorage.setItem(LS_THEME, state.theme);
+        applyTheme();
+      });
+    }
+
+    const langSelect = document.getElementById("langSelect");
+    if (langSelect) {
+      langSelect.addEventListener("change", () => {
+        state.lang = langSelect.value;
+        localStorage.setItem(LS_LANG, state.lang);
+        applyDirection();
+        applyStaticI18n();
+        renderRoute();
+      });
+    }
+
+    window.addEventListener("hashchange", renderRoute);
+    renderRoute();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

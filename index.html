@@ -3,103 +3,231 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PDFFoxTools - Coming Soon</title>
-  <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-    }
-
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-      background-color: #f8fafc;
-      color: #0f172a;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-    }
-
-    header {
-      padding: 1.5rem 2rem;
-      background-color: #ffffff;
-      border-bottom: 1px solid #e2e8f0;
-      text-align: center;
-    }
-
-    .brand {
-      font-size: 1.5rem;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      color: #ea580c;
-    }
-
-    .brand span {
-      color: #0f172a;
-    }
-
-    main {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      padding: 3rem 1.5rem;
-    }
-
-    .badge {
-      display: inline-block;
-      margin-bottom: 1.25rem;
-      padding: 0.4rem 1rem;
-      font-size: 0.875rem;
-      font-weight: 600;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      color: #ea580c;
-      background-color: #fff7ed;
-      border: 1px solid #fed7aa;
-      border-radius: 9999px;
-    }
-
-    h1 {
-      font-size: clamp(2rem, 5vw, 3rem);
-      font-weight: 700;
-      letter-spacing: -0.03em;
-      margin-bottom: 0.75rem;
-      color: #0f172a;
-    }
-
-    p {
-      max-width: 480px;
-      font-size: 1.0625rem;
-      line-height: 1.6;
-      color: #475569;
-    }
-
-    footer {
-      padding: 1.25rem 2rem;
-      background-color: #ffffff;
-      border-top: 1px solid #e2e8f0;
-      text-align: center;
-      font-size: 0.875rem;
-      color: #64748b;
-    }
-  </style>
+  <title>PDFFoxTools — Free Online PDF, Editor &amp; Passport Photo Tools</title>
+  <meta name="description" content="Free and easy to use PDF, Editor, Image &amp; Passport Photo tools running 100% locally in your browser. Merge, split, edit, compress, sign PDFs and make passport photos privately with zero uploads." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://pdffoxtools.com/" />
+  <!-- Google Search Console: paste your verification content value below once verified -->
+  <!-- <meta name="google-site-verification" content="YOUR_VERIFICATION_CODE" /> -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="PDFFoxTools" />
+  <meta property="og:title" content="PDFFoxTools — Free Online PDF, Editor &amp; Passport Photo Tools" />
+  <meta property="og:description" content="76 free browser-based PDF, image, invoice, and passport photo tools. 100% local privacy with zero server uploads." />
+  <meta property="og:url" content="https://pdffoxtools.com/" />
+  <meta property="og:image" content="https://pdffoxtools.com/assets/icons/logo.jpg" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="PDFFoxTools — Free Online PDF, Editor &amp; Passport Photo Tools" />
+  <meta name="twitter:description" content="Merge, split, edit, compress, sign PDFs and make passport photos 100% privately inside your browser." />
+  <link rel="preconnect" href="https://unpkg.com" crossorigin />
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
+  <link rel="icon" type="image/png" href="assets/icons/favicon.png" />
+  <link rel="stylesheet" href="styles.css" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "name": "PDFFoxTools",
+    "url": "https://pdffoxtools.com/",
+    "description": "Free and private browser-based PDF, editor, invoice, image, and passport photo tools with zero server uploads."
+  }
+  </script>
 </head>
 <body>
-  <header>
-    <div class="brand">PDF<span>FoxTools</span></div>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="header-left">
+        <button type="button" class="brand-link brand-btn-reset" data-go-home aria-label="PDFFoxTools Home" title="Go to PDFFoxTools Home">
+          <span class="brand-logo-wrap">
+            <img src="assets/icons/logo.jpg" alt="PDFFoxTools logo" width="32" height="32" />
+          </span>
+          <span class="brand-text">PDFFoxTools</span>
+        </button>
+        <a href="#/all-tools" class="nav-all-tools" id="navAllTools">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+            <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+            <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+            <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+          </svg>
+          <span data-i18n="allTools">All tools</span>
+        </a>
+      </div>
+
+      <div class="header-search" id="headerSearchWrap">
+        <svg class="header-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input type="text" id="headerSearchInput" placeholder="Search tools..." data-i18n-placeholder="searchPlaceholder" autocomplete="off" aria-label="Search tools" />
+        <div class="search-suggest-dropdown" id="headerSearchSuggest" hidden></div>
+      </div>
+
+      <div class="header-right">
+        <label class="lang-picker" title="Language">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M2 12h20"></path>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+          </svg>
+          <select id="langSelect" aria-label="Select Language"></select>
+        </label>
+
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle dark mode" title="Toggle dark mode">
+          <svg id="themeIconMoon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <svg id="themeIconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none" aria-hidden="true">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
   </header>
 
-  <main>
-    <span class="badge">Coming Soon</span>
-    <h1>Welcome to PDFFoxTools</h1>
-    <p>Simple, fast, and clean PDF tools are on the way. Stay tuned for our launch.</p>
+  <main class="main-content" id="app" role="main">
+    <!-- Plain HTML SEO & non-JS fallback content (replaced automatically by interactive app.js) -->
+    <section class="hero">
+      <h1>PDFFoxTools</h1>
+      <p class="hero-subtitle">Free and easy to use PDF, Editor &amp; Passport Photo tools — 100% locally in your browser.</p>
+      <div class="privacy-highlight-bar" role="note">
+        <span class="phb-icon" aria-hidden="true">&#128274;</span>
+        <span><strong>100% Local Privacy:</strong> Your files never leave your device — every PDF and image tool runs directly inside your browser with zero server uploads.</span>
+      </div>
+    </section>
+    <section class="seo-directory" aria-label="All PDF and image tools directory">
+      <h2>All 76 Free Online Tools</h2>
+      <div class="seo-directory-links">
+        <a href="tools/edit-pdf.html">Edit PDF</a>
+        <a href="tools/add-watermark.html">Add watermark</a>
+        <a href="tools/add-page-numbers.html">Add page numbers</a>
+        <a href="tools/add-header-footer.html">Add header &amp; footer</a>
+        <a href="tools/crop-pdf.html">Crop PDF</a>
+        <a href="tools/resize-pdf-pages.html">Resize PDF pages</a>
+        <a href="tools/edit-pdf-metadata.html">Edit PDF metadata</a>
+        <a href="tools/insert-blank-page.html">Insert blank page</a>
+        <a href="tools/pdf-forms.html">Fill PDF forms</a>
+        <a href="tools/flatten-pdf.html">Flatten PDF</a>
+        <a href="tools/merge-pdf.html">Merge PDF</a>
+        <a href="tools/split-pdf.html">Split PDF</a>
+        <a href="tools/split-every-page.html">Split every page</a>
+        <a href="tools/remove-pdf-pages.html">Remove PDF pages</a>
+        <a href="tools/extract-pdf-pages.html">Extract PDF pages</a>
+        <a href="tools/rearrange-pdf-pages.html">Rearrange PDF pages</a>
+        <a href="tools/organize-pdf.html">Organize PDF</a>
+        <a href="tools/rotate-pdf-pages.html">Rotate PDF pages</a>
+        <a href="tools/duplicate-pdf-pages.html">Duplicate PDF pages</a>
+        <a href="tools/reverse-pdf-order.html">Reverse PDF order</a>
+        <a href="tools/create-booklet.html">Create booklet</a>
+        <a href="tools/alternate-mix-pdfs.html">Alternate &amp; Mix PDFs</a>
+        <a href="tools/compress-pdf.html">Compress PDF</a>
+        <a href="tools/grayscale-pdf.html">PDF to grayscale</a>
+        <a href="tools/invert-pdf-colors.html">Invert PDF colors</a>
+        <a href="tools/repair-pdf.html">Repair PDF</a>
+        <a href="tools/create-invoice.html">Create PDF invoice visually</a>
+        <a href="tools/create-pdf.html">Create PDF</a>
+        <a href="tools/qr-code-pdf.html">QR code on PDF</a>
+        <a href="tools/txt-to-pdf.html">TXT to PDF</a>
+        <a href="tools/markdown-to-pdf.html">Markdown to PDF</a>
+        <a href="tools/html-to-pdf.html">HTML to PDF</a>
+        <a href="tools/csv-to-pdf.html">CSV table to PDF</a>
+        <a href="tools/json-to-pdf.html">JSON to PDF</a>
+        <a href="tools/notebook-paper-pdf.html">Notebook &amp; graph paper PDF</a>
+        <a href="tools/sign-pdf.html">Sign PDF</a>
+        <a href="tools/protect-pdf.html">Protect &amp; seal PDF</a>
+        <a href="tools/unlock-pdf.html">Unlock PDF</a>
+        <a href="tools/redact-pdf.html">Redact PDF</a>
+        <a href="tools/pdf-info.html">PDF info</a>
+        <a href="tools/compare-pdfs.html">Compare two PDFs</a>
+        <a href="tools/pdf-snapshot.html">PDF snapshot</a>
+        <a href="tools/images-to-pdf.html">Images to PDF</a>
+        <a href="tools/png-to-pdf.html">PNG to PDF</a>
+        <a href="tools/scan-to-pdf.html">Scan to PDF</a>
+        <a href="tools/pdf-to-jpg.html">PDF to JPG</a>
+        <a href="tools/pdf-to-png.html">PDF to PNG</a>
+        <a href="tools/pdf-to-images-zip.html">PDF to images (ZIP)</a>
+        <a href="tools/pdf-ocr.html">PDF Text Extractor</a>
+        <a href="tools/pdf-to-word.html">PDF to Word</a>
+        <a href="tools/pdf-to-excel.html">PDF to Excel</a>
+        <a href="tools/ai-summarizer.html">PDF Summarizer</a>
+        <a href="tools/translate-pdf.html">Translate PDF</a>
+        <a href="tools/compress-image-kb.html">Compress image to exact KB</a>
+        <a href="tools/image-resizer.html">Image resizer (px)</a>
+        <a href="tools/image-to-webp.html">Image to WebP</a>
+        <a href="tools/png-to-jpg.html">PNG to JPG</a>
+        <a href="tools/rotate-flip-image.html">Rotate &amp; flip image</a>
+        <a href="tools/passport-photo-maker.html">Passport Photo Maker</a>
+        <a href="tools/exam-signature-resizer.html">Exam signature resizer</a>
+        <a href="tools/pdf-overlay.html">PDF Overlay</a>
+        <a href="tools/pages-per-sheet.html">Pages per sheet</a>
+        <a href="tools/halve-pdf-pages.html">Halve PDF pages</a>
+        <a href="tools/print-pdf.html">Print PDF</a>
+        <a href="tools/create-e-invoice.html">Create electronic invoice</a>
+        <a href="tools/xml-to-pdf.html">XML e-invoice to PDF</a>
+        <a href="tools/validate-e-invoice.html">Validate e-invoice</a>
+        <a href="tools/photo-collage.html">Create photo collage</a>
+        <a href="tools/create-card.html">Create card</a>
+        <a href="tools/rtf-to-pdf.html">RTF to PDF</a>
+        <a href="tools/eml-to-pdf.html">EML to PDF</a>
+        <a href="tools/view-pdf.html">View as PDF</a>
+        <a href="tools/search-pdf.html">Search in PDFs</a>
+        <a href="tools/jpg-to-pdf.html">JPG to PDF</a>
+        <a href="tools/webp-to-pdf.html">WebP to PDF</a>
+        <a href="tools/svg-to-pdf.html">SVG to PDF</a>
+      </div>
+    </section>
   </main>
 
-  <footer>
-    &copy; 2026 PDFFoxTools. All rights reserved.
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand-line">
+        &copy; 2026 <button type="button" class="brand-btn-inline" data-go-home title="Go to Home">PDFFoxTools</button> (<a href="https://pdffoxtools.com" target="_blank" rel="noopener" style="color:var(--primary)">pdffoxtools.com</a>) &bull; <a href="mailto:pdffoxtools@gmail.com" style="color:var(--text-muted)">pdffoxtools@gmail.com</a>
+      </div>
+      <nav class="footer-links" id="footerInfoLinks" aria-label="Footer navigation">
+        <a class="footer-link-btn" href="all-tools.html" data-i18n="allTools">All tools</a>
+        <a class="footer-link-btn" href="about.html" data-i18n="footerAbout">About Us</a>
+        <a class="footer-link-btn" href="faq.html" data-i18n="footerFaq">FAQ</a>
+        <a class="footer-link-btn" href="help.html" data-i18n="footerHelp">Help</a>
+        <a class="footer-link-btn" href="contact.html" data-i18n="footerContact">Contact</a>
+        <a class="footer-link-btn" href="privacy-policy.html" data-i18n="footerPrivacy">Privacy Policy</a>
+        <a class="footer-link-btn" href="terms.html" data-i18n="footerTerms">Terms of Use</a>
+      </nav>
+    </div>
   </footer>
+
+  <!-- Reusable Info Modal (About / FAQ / Help / Contact / Privacy / Terms) -->
+  <div class="modal-backdrop" id="infoModal" role="dialog" aria-modal="true" aria-labelledby="infoModalTitle" hidden>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="infoModalTitle">Info</h2>
+        <button type="button" class="modal-close" id="infoModalClose" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" id="infoModalBody"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="fox-tooltip" id="foxTooltip" role="tooltip" hidden></div>
+
+  <!-- Browser-side PDF & archive libraries (loaded over HTTPS CDN) -->
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+
+  <!-- Safe AdSense config & App scripts -->
+  <script src="ads-config.js" defer></script>
+  <script src="tools-data.js" defer></script>
+  <script src="translations.js" defer></script>
+  <script src="tool-i18n.js" defer></script>
+  <script src="studios.js" defer></script>
+  <script src="app.js" defer></script>
 </body>
 </html>

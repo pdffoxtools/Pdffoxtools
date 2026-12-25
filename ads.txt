@@ -1,0 +1,4 @@
+# PDFFoxTools ads.txt
+# After your Google AdSense account is approved, uncomment the line below
+# and replace pub-0000000000000000 with your real Publisher ID:
+# google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0
