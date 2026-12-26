@@ -3749,6 +3749,1139 @@
   }
 
   /* =====================================================================
+     15b. ADVANCED LOCAL PDF SUMMARIZER (Overview, Page-by-Page, Key Facts, OCR)
+     ===================================================================== */
+  function loadExternalScriptOnce(id, src) {
+    return new Promise((resolve, reject) => {
+      const existing = document.getElementById(id);
+      if (existing && existing.dataset.loaded === "1") return resolve();
+      if (existing) {
+        existing.addEventListener("load", () => resolve(), { once: true });
+        existing.addEventListener("error", () => reject(new Error("Could not load script: " + src)), { once: true });
+        return;
+      }
+      const s = document.createElement("script");
+      s.id = id;
+      s.src = src;
+      s.async = true;
+      s.onload = () => { s.dataset.loaded = "1"; resolve(); };
+      s.onerror = () => reject(new Error("Could not load OCR engine. Check your internet connection."));
+      document.head.appendChild(s);
+    });
+  }
+
+  function tokenizeUnicode(text) {
+    try {
+      return String(text || "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+    } catch (_) {
+      return String(text || "").toLowerCase().match(/[a-z0-9\u0900-\u097f]+/g) || [];
+    }
+  }
+
+  function mountPdfSummarizer(tool, ctx) {
+    const STOP_WORDS = new Set([
+      "the","and","for","that","this","with","from","your","have","are","was","were","will","into","about","not","but","you","our","has","can","more","one","all","its","their","they","been","also","than","then","when","which","who","what","where","there","these","those","other","such","some","would","could","should","may","might","must","only","very","just","each","both","after","before","over","under","between","through","during","without","within","page","http","https","www","com","org","net","pdf","using","used","like","make","made","many","much","most","same","here","them","him","her","his","she","while","because","however","therefore","shall","being","does","did","done","had","gets","got",
+      "है","हैं","था","थी","थे","का","की","के","को","में","से","पर","और","या","यह","वह","इस","उस","ने","हो","होता","होती","होते","कर","किया","करना","किये","एक","भी","तो","ही","जो","कि","नहीं","लिए","साथ","तथा","एवं","गया","गयी","गए","सकता","सकती","रहा","रही","रहे","अपने","अपना","अपनी","कह","बाद","पहले",
+      "आहे","आहेत","नाही","आणि","किंवा","च्या","मध्ये","वर","तून","ने","ला","ही","हा","हे","तो","ती","ते","एक","पण","तर","होते","होता","होती","केले","करून","साठी","त्या","या","असून","असे","असा"
+    ]);
+
+    const LS_GEMINI_KEY = "pdffox_gemini_key_v1";
+    let file = null;
+    let pdfBytes = null;
+    let meta = {};
+    let pagesData = [];
+    let summaryMode = "balanced"; // short | balanced | detailed | all
+    let activeTab = "overview";   // overview | pages | facts | full | ai
+    let fullSearch = "";
+    let lastAnalysis = null;
+    let ocrBusy = false;
+    let aiBusy = false;
+    let aiText = "";
+    let aiError = "";
+    let aiModelUsed = "";
+    let aiSampleNote = "";
+    let aiLang = "English";
+    let aiStyle = "complete";
+    let aiModel = "gemini-3.8-flash";
+    let aiQuestion = "";
+
+    function getSavedGeminiKey() {
+      try { return (localStorage.getItem(LS_GEMINI_KEY) || "").trim(); } catch (_) { return ""; }
+    }
+    function setSavedGeminiKey(val) {
+      try {
+        if (val) localStorage.setItem(LS_GEMINI_KEY, val.trim());
+        else localStorage.removeItem(LS_GEMINI_KEY);
+      } catch (_) {}
+    }
+
+    function safeMarkdownToHtml(md) {
+      const lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+      const out = [];
+      let inUl = false;
+      const closeUl = () => { if (inUl) { out.push("</ul>"); inUl = false; } };
+      const fmtInline = (s) => esc(s).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>");
+      lines.forEach((raw) => {
+        const ln = raw.trim();
+        if (!ln) { closeUl(); return; }
+        if (/^#{1,4}\s+/.test(ln)) {
+          closeUl();
+          out.push(`<h3>${fmtInline(ln.replace(/^#{1,4}\s+/, ""))}</h3>`);
+          return;
+        }
+        if (/^[-*•]\s+/.test(ln)) {
+          if (!inUl) { out.push("<ul>"); inUl = true; }
+          out.push(`<li>${fmtInline(ln.replace(/^[-*•]\s+/, ""))}</li>`);
+          return;
+        }
+        if (/^\d+[.)]\s+/.test(ln)) {
+          if (!inUl) { out.push("<ul>"); inUl = true; }
+          out.push(`<li>${fmtInline(ln)}</li>`);
+          return;
+        }
+        closeUl();
+        out.push(`<p>${fmtInline(ln)}</p>`);
+      });
+      closeUl();
+      return out.join("\n");
+    }
+
+    function buildAiSampledText(a, maxChars = 90000) {
+      const joined = a.pageSummaries.map((ps) => `[Page ${ps.num}]\n${ps.text}`).join("\n\n").trim();
+      if (joined.length <= maxChars) return { text: joined, note: "" };
+      // Evenly sample Beginning, Middle & End across pages for huge PDFs
+      const perPageBudget = Math.max(450, Math.floor((maxChars * 0.92) / Math.max(1, a.pageCount)));
+      const sampled = [];
+      let used = 0;
+      const step = a.pageCount > 80 ? Math.ceil(a.pageCount / 60) : 1;
+      for (let i = 0; i < a.pageSummaries.length && used < maxChars; i += step) {
+        const ps = a.pageSummaries[i];
+        if (!ps.text.trim()) continue;
+        const snippet = ps.text.length > perPageBudget ? ps.text.slice(0, perPageBudget) + " ..." : ps.text;
+        sampled.push(`[Page ${ps.num}]\n${snippet}`);
+        used += snippet.length + 14;
+      }
+      // Always include last page so ending/conclusion isn't missed
+      const lastPg = a.pageSummaries[a.pageSummaries.length - 1];
+      if (lastPg && lastPg.text.trim() && !sampled[sampled.length - 1]?.startsWith(`[Page ${lastPg.num}]`)) {
+        sampled.push(`[Page ${lastPg.num}]\n${lastPg.text.slice(0, perPageBudget)}`);
+      }
+      return {
+        text: sampled.join("\n\n").slice(0, maxChars),
+        note: `Large PDF sampled across ${sampled.length} sections of ${a.pageCount} pages to fit free-tier limits.`
+      };
+    }
+
+    ctx.body.innerHTML = `
+      <div class="sum-controls-bar">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="ctrl-label" style="margin:0">Summary Detail:</span>
+          <div class="sum-seg-group" id="sumLenGroup">
+            <button type="button" class="sum-seg-btn" data-len="short">Short</button>
+            <button type="button" class="sum-seg-btn active" data-len="balanced">Balanced</button>
+            <button type="button" class="sum-seg-btn" data-len="detailed">Detailed</button>
+            <button type="button" class="sum-seg-btn" data-len="all">All Key Points</button>
+          </div>
+        </div>
+        <span class="ctrl-label" style="margin:0;color:var(--badge-green)">100% Local Default &bull; Optional AI</span>
+      </div>
+
+      <div id="sumOcrWrap" hidden></div>
+      <div id="sumStatsWrap" hidden></div>
+
+      <div class="sum-tabs" id="sumTabs" hidden>
+        <button type="button" class="sum-tab-btn active" data-sum-tab="overview">📋 Overview &amp; Summary</button>
+        <button type="button" class="sum-tab-btn" data-sum-tab="pages">📄 Page-by-Page</button>
+        <button type="button" class="sum-tab-btn" data-sum-tab="facts">🔢 Key Facts &amp; Keywords</button>
+        <button type="button" class="sum-tab-btn" data-sum-tab="full">📝 Full PDF Text</button>
+        <button type="button" class="sum-tab-btn sum-tab-ai" data-sum-tab="ai">✨ AI Summary (Gemini)</button>
+      </div>
+
+      <div class="sum-panel" id="sumPanel">
+        <div class="sum-empty">Upload any PDF above to generate a complete summary, page-by-page breakdown, key facts, dates, amounts, and keywords locally in your browser.</div>
+      </div>
+
+      <div class="studio-footer">
+        <div class="studio-status" id="sumStatus">Ready — choose a PDF file above.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn-secondary" id="sumCopyBtn">Copy Summary</button>
+          <button type="button" class="btn-secondary" id="sumTxtBtn">⚙️ Create TXT</button>
+          <button type="button" class="btn-primary-green" id="sumPdfBtn">⚙️ Create Summary PDF</button>
+        </div>
+      </div>
+    `;
+
+    const ocrWrap = ctx.body.querySelector("#sumOcrWrap");
+    const statsWrap = ctx.body.querySelector("#sumStatsWrap");
+    const tabsEl = ctx.body.querySelector("#sumTabs");
+    const panel = ctx.body.querySelector("#sumPanel");
+    const statusEl = ctx.body.querySelector("#sumStatus");
+
+    function extractLineRows(tc) {
+      const buckets = [];
+      (tc.items || []).forEach((it) => {
+        const rawStr = String(it.str || "");
+        if (!rawStr) return;
+        const x = it.transform ? it.transform[4] : 0;
+        const y = it.transform ? it.transform[5] : 0;
+        const h = it.height || (it.transform ? Math.abs(it.transform[3]) : 10) || 10;
+        let row = buckets.find((b) => Math.abs(b.y - y) <= Math.max(2.5, h * 0.4));
+        if (!row) {
+          row = { y, maxH: h, items: [] };
+          buckets.push(row);
+        }
+        row.maxH = Math.max(row.maxH, h);
+        row.items.push({ x, str: rawStr, w: it.width || 0, hasEOL: !!it.hasEOL });
+      });
+      buckets.sort((a, b) => b.y - a.y);
+      return buckets.map((b) => {
+        b.items.sort((a, c) => a.x - c.x);
+        // Estimate average character width on this line to distinguish word gaps from letter kerning
+        let charSum = 0, widthSum = 0;
+        b.items.forEach((it) => {
+          const t = it.str.trim();
+          if (t.length > 0 && it.w > 0) {
+            charSum += t.length;
+            widthSum += it.w;
+          }
+        });
+        const avgCharW = charSum ? (widthSum / charSum) : (b.maxH * 0.5);
+        const spaceGapThresh = Math.max(1.5, Math.min(avgCharW * 0.28, b.maxH * 0.35));
+
+        let line = "";
+        let prevEnd = null;
+        b.items.forEach((it) => {
+          if (!it.str.trim()) {
+            // Preserve explicit whitespace items as word breaks
+            if (line && !line.endsWith(" ")) line += " ";
+            if (it.x + it.w > (prevEnd || 0)) prevEnd = it.x + it.w;
+            return;
+          }
+          if (prevEnd !== null && line && !line.endsWith(" ") && !it.str.startsWith(" ")) {
+            const gap = it.x - prevEnd;
+            if (gap > spaceGapThresh) line += " ";
+          }
+          line += it.str;
+          prevEnd = it.x + it.w;
+        });
+
+        // Clean extra spaces without destroying real word boundaries
+        let clean = line.replace(/\s+/g, " ").trim();
+        // Fix spaced-out single-character runs like "O N B L A C K" only when 4+ isolated letters occur consecutively
+        clean = clean.replace(/\b(?:[A-Za-z]\s){3,}[A-Za-z]\b/g, (m) => m.replace(/\s+/g, ""));
+        // Fix glued camel/punct transitions slightly? Never guess inside unknown languages, keep source faithful.
+        return { text: clean, h: b.maxH };
+      }).filter((r) => r.text);
+    }
+
+    function isNoiseLine(s) {
+      const t = String(s || "").trim();
+      if (!t) return true;
+      // Reject pure screenplay/navigation cues, page markers, tiny labels, or lines with almost no lowercase prose
+      if (/^(page\s*\d+|p\.?\s*\d+|\d+\s*(\/\s*\d+)?)$/i.test(t)) return true;
+      if (/^(\)?\s*\(?\s*cont'?d\s*\)?|cut\s*to:?|fade\s*(in|out):?|dissolve\s*to:?|on\s*black:?|int\.|ext\.|int\/ext\.|smash\s*cut:?|match\s*cut:?)$/i.test(t)) return true;
+      if (/^(INT\.|EXT\.|INT\/EXT\.|CUT\s*TO:|FADE\s*(IN|OUT)|ON\s*BLACK)/i.test(t) && t.length < 48) return true;
+      if (/^[A-Z0-9\s().:'"_-]{1,34}$/.test(t) && /[A-Z]/.test(t) && !/[a-z]/.test(t)) return true;
+      if (/^\)+/.test(t) || /^[\W_]+$/.test(t)) return true;
+      return false;
+    }
+
+    function splitIntoSentences(lines) {
+      const units = [];
+      let buffer = "";
+      const flush = () => {
+        const clean = buffer.replace(/\s+/g, " ").trim();
+        if (clean) units.push(clean);
+        buffer = "";
+      };
+      lines.forEach((lineObj) => {
+        const ln = typeof lineObj === "string" ? lineObj.trim() : lineObj.text.trim();
+        if (!ln) { flush(); return; }
+        const isBullet = /^([•●▪◦\-*]\s+|\d+[.)]\s+)/.test(ln);
+        const isKV = /^[A-Za-z\u0900-\u097f][^:]{1,36}:\s*\S+/.test(ln) && !/^(CUT\s*TO|FADE\s*(IN|OUT)|ON\s*BLACK|INT|EXT):/i.test(ln);
+        const isShortCapsCue = ln.length <= 45 && ln === ln.toUpperCase() && /[A-Z]/.test(ln);
+        const isHeading = (typeof lineObj === "object" && lineObj.h >= 13.5 && ln.length <= 120);
+        if (isBullet || isKV || isShortCapsCue || isHeading) {
+          flush();
+          units.push(ln.replace(/^[•●▪◦\-*]\s+/, ""));
+          return;
+        }
+        buffer = buffer ? (buffer.endsWith("-") ? buffer.slice(0, -1) + ln : buffer + " " + ln) : ln;
+        if (/[.?!।]["'”’)]*$/.test(ln) && !/\b(Mr|Mrs|Ms|Dr|Prof|Jr|Sr|No|Rs|St|vs|etc|e\.g|i\.e|V\.O|O\.S|INT|EXT|p)\.$/i.test(ln)) {
+          flush();
+        }
+      });
+      flush();
+
+      const out = [];
+      const abbrevProtect = /\b(Mr|Mrs|Ms|Dr|Prof|Jr|Sr|No|Rs|St|vs|etc|INT|EXT|V|O|p)\.\s+/gi;
+      units.forEach((u) => {
+        const safe = u.replace(abbrevProtect, (m) => m.replace(/\./g, "__DOT__"));
+        const parts = safe.split(/(?<=[.?!।])\s+/).map((s) => s.replace(/__DOT__/g, ".").trim());
+        parts.forEach((p) => {
+          if (p.length >= 10) out.push(p);
+        });
+      });
+      return out;
+    }
+
+    function analyzeDocument() {
+      const freq = new Map();
+      const allSents = [];
+      let totalWords = 0;
+      let totalChars = 0;
+      const scannedPages = [];
+      const pageSummaries = [];
+
+      // Also track document frequency across pages so header/watermark repeats don't dominate keywords
+      const docFreq = new Map();
+      const NOISE_WORDS = new Set(["cont", "fade", "black", "cut", "int", "ext", "dissolve", "smash", "close", "angle", "shot", "back", "still", "more", "just", "now", "like", "then", "into", "said", "looks", "look", "sees", "goes", "comes", "turns", "walks", "voice", "over", "off"]);
+
+      pagesData.forEach((pg) => {
+        const text = pg.text || "";
+        const toks = tokenizeUnicode(text);
+        totalWords += toks.length;
+        totalChars += text.length;
+        if (toks.length < 4 && !pg.ocrDone) scannedPages.push(pg.num);
+
+        const pageUniq = new Set();
+        toks.forEach((tk) => {
+          if (tk.length >= 3 && !/^\d+$/.test(tk) && !STOP_WORDS.has(tk) && !NOISE_WORDS.has(tk)) {
+            freq.set(tk, (freq.get(tk) || 0) + 1);
+            pageUniq.add(tk);
+          }
+        });
+        pageUniq.forEach((tk) => docFreq.set(tk, (docFreq.get(tk) || 0) + 1));
+
+        const sents = splitIntoSentences(pg.lineObjs && pg.lineObjs.length ? pg.lineObjs : text.split(/\n+/));
+        sents.forEach((s, si) => {
+          allSents.push({ text: s, page: pg.num, order: allSents.length, localIdx: si });
+        });
+      });
+
+      const topKeywords = Array.from(freq.entries())
+        .map(([word, count]) => ({ word, count, pages: docFreq.get(word) || 1 }))
+        .sort((a, b) => (b.count * Math.log(1 + b.pages)) - (a.count * Math.log(1 + a.pages)))
+        .slice(0, 18)
+        .map(({ word, count }) => ({ word, count }));
+
+      const seenNorm = new Set();
+      function scoreSentence(item) {
+        const s = item.text;
+        if (isNoiseLine(s)) return -1;
+        const toks = tokenizeUnicode(s);
+        // Require substantive prose (allow shorter only for real structured key:value lines like Invoice No: INV-2026-408)
+        const isStructuredKV = /^[A-Za-z\u0900-\u097f][A-Za-z0-9\u0900-\u097f .\/()_-]{2,28}:\s+\S+/.test(s) && s.length >= 14 && toks.length >= 3;
+        if (!isStructuredKV && (toks.length < 6 || s.length < 35)) return -1;
+        // Reject lines dominated by very short glued/broken characters
+        const longWords = toks.filter((tk) => tk.length >= 3).length;
+        if (longWords < Math.min(3, toks.length)) return -1;
+
+        let kwScore = 0;
+        const uniq = new Set();
+        toks.forEach((tk) => {
+          if (freq.has(tk) && !uniq.has(tk)) {
+            kwScore += Math.log(1 + freq.get(tk));
+            uniq.add(tk);
+          }
+        });
+        let boost = 0;
+        if (item.page === 1 && item.localIdx === 0) boost += 1.2; // Slight boost only for doc title/opening
+        if (isStructuredKV) boost += 2.2;
+        if (/\d/.test(s)) boost += 0.9;
+        if (/[₹$€%]/.test(s)) boost += 1.4;
+        const idealLenBoost = (toks.length >= 10 && toks.length <= 36) ? 1.25 : 1.0;
+        const lenPenalty = Math.max(4, Math.sqrt(toks.length));
+        const tooLongPenalty = toks.length > 70 ? 0.65 : 1;
+        return ((kwScore + boost) / lenPenalty) * idealLenBoost * tooLongPenalty;
+      }
+
+      const scoredAll = allSents
+        .map((item) => ({ ...item, score: scoreSentence(item) }))
+        .filter((item) => item.score > 0);
+
+      // Deduplicate similar lines keeping best score
+      const deduped = [];
+      scoredAll.slice().sort((a, b) => b.score - a.score).forEach((item) => {
+        const norm = item.text.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]/g, "").slice(0, 75);
+        if (!norm || seenNorm.has(norm)) return;
+        seenNorm.add(norm);
+        deduped.push(item);
+      });
+
+      let targetCount = 12;
+      if (summaryMode === "short") targetCount = 6;
+      else if (summaryMode === "balanced") targetCount = Math.min(18, Math.max(8, Math.ceil(deduped.length * 0.25)));
+      else if (summaryMode === "detailed") targetCount = Math.min(36, Math.max(15, Math.ceil(deduped.length * 0.45)));
+      else targetCount = Math.min(80, deduped.length);
+
+      // Spread chosen points EVENLY across the whole document (Beginning -> Middle -> End), not just pages 1–20!
+      const chosenSet = new Set();
+      const chosen = [];
+      const docPages = pagesData.length;
+      if (deduped.length <= targetCount) {
+        deduped.forEach((item) => { chosen.push(item); chosenSet.add(item.order); });
+      } else {
+        const numBuckets = Math.min(targetCount, Math.max(1, docPages));
+        for (let b = 0; b < numBuckets; b++) {
+          const pStart = Math.floor((b * docPages) / numBuckets) + 1;
+          const pEnd = Math.floor(((b + 1) * docPages) / numBuckets) + (b === numBuckets - 1 ? 1 : 0);
+          const candidate = deduped.find((x) => !chosenSet.has(x.order) && x.page >= pStart && x.page <= Math.max(pStart, pEnd));
+          if (candidate) {
+            chosen.push(candidate);
+            chosenSet.add(candidate.order);
+          }
+        }
+        for (const item of deduped) {
+          if (chosen.length >= targetCount) break;
+          if (!chosenSet.has(item.order)) {
+            chosen.push(item);
+            chosenSet.add(item.order);
+          }
+        }
+      }
+      chosen.sort((a, b) => a.order - b.order);
+
+      // Page-by-page breakdown
+      pagesData.forEach((pg) => {
+        const pgItems = deduped.filter((x) => x.page === pg.num);
+        const perPgMax = summaryMode === "short" ? 3 : summaryMode === "balanced" ? 4 : summaryMode === "detailed" ? 8 : 16;
+        const picked = pgItems.slice(0, perPgMax).sort((a, b) => a.order - b.order);
+        const rawWords = tokenizeUnicode(pg.text).length;
+        pageSummaries.push({
+          num: pg.num,
+          words: rawWords,
+          heading: (pg.lineObjs && pg.lineObjs[0] ? pg.lineObjs[0].text : (pg.text.split("\n")[0] || "")).slice(0, 90),
+          bullets: picked.map((x) => x.text),
+          text: pg.text || "",
+          ocrDone: !!pg.ocrDone
+        });
+      });
+
+      // Extract real Key Facts across full document
+      const fullTextAll = pagesData.map((p) => p.text || "").join("\n");
+      const uniqMatch = (re, max = 14) => {
+        const found = [];
+        const seen = new Set();
+        let m;
+        while ((m = re.exec(fullTextAll)) !== null) {
+          const val = m[0].replace(/\s+/g, " ").trim();
+          const key = val.toLowerCase();
+          if (val.length >= 2 && !seen.has(key)) {
+            seen.add(key);
+            found.push(val);
+            if (found.length >= max) break;
+          }
+        }
+        return found;
+      };
+
+      const dates = uniqMatch(/\b(?:\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}|\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*,?\s+\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{2,4})\b/gi, 12);
+      const amounts = uniqMatch(/(?:₹|Rs\.?|INR|\$|€|£|USD|EUR)\s?\d[\d,]*(?:\.\d{1,2})?/gi, 12);
+      const percents = uniqMatch(/\b\d{1,3}(?:\.\d{1,2})?\s?%/g, 10);
+      const emails = uniqMatch(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, 10);
+      const phones = uniqMatch(/(?:\+?\d{1,3}[\s-]?)?(?:\d{10}|\d{5}[\s-]\d{5}|\d{3}[\s-]\d{3}[\s-]\d{4})\b/g, 10);
+      const urls = uniqMatch(/(?:https?:\/\/|www\.)[^\s)<>"']+/gi, 8);
+
+      const kvPairs = [];
+      const seenKv = new Set();
+      pagesData.forEach((pg) => {
+        (pg.text || "").split(/\n+/).forEach((ln) => {
+          const trimmed = ln.trim();
+          if (isNoiseLine(trimmed)) return;
+          const m = trimmed.match(/^([A-Za-z\u0900-\u097f][A-Za-z0-9\u0900-\u097f .\/()#_-]{1,30}):\s*(.{2,90})$/);
+          if (m && !/^(https?|cut\s*to|fade\s*in|fade\s*out|on\s*black|int|ext)$/i.test(m[1].trim())) {
+            const label = m[1].trim();
+            const val = m[2].trim();
+            // Skip dialogue cues where label is ALL CAPS single word and value is another cue
+            if (/^[A-Z]+$/.test(label) && val.length < 4) return;
+            const k = label.toLowerCase();
+            if (!seenKv.has(k) && kvPairs.length < 18) {
+              seenKv.add(k);
+              kvPairs.push({ k: label, v: val, page: pg.num });
+            }
+          }
+        });
+      });
+
+      // Executive Overview: top 3-4 highest-scoring substantive prose sentences in document order with clean punctuation
+      const proseTop = deduped
+        .filter((x) => tokenizeUnicode(x.text).length >= 7 && x.text.length >= 42)
+        .slice(0, 4)
+        .sort((a, b) => a.order - b.order);
+      const fallbackTop = proseTop.length ? proseTop : chosen.slice(0, Math.min(4, chosen.length));
+      const overviewSents = fallbackTop
+        .map((x) => {
+          const txt = x.text.trim();
+          return /[.?!।]$/.test(txt) ? txt : txt + ".";
+        })
+        .join(" ");
+      const factCount = dates.length + amounts.length + percents.length + emails.length + phones.length + kvPairs.length;
+
+      return {
+        pageCount: pagesData.length,
+        totalWords,
+        totalChars,
+        totalSentences: allSents.length,
+        readMin: totalWords ? Math.max(1, Math.ceil(totalWords / 200)) : 0,
+        scannedPages,
+        topKeywords,
+        overview: overviewSents,
+        keyPoints: chosen,
+        pageSummaries,
+        facts: { dates, amounts, percents, emails, phones, urls, kvPairs },
+        factCount,
+        fullTextAll
+      };
+    }
+
+    function buildPlainTextReport(a) {
+      const lines = [];
+      lines.push(`PDF SUMMARY REPORT: ${file ? file.name : "Document"}`);
+      if (meta.Title) lines.push(`Title: ${meta.Title}`);
+      if (meta.Author) lines.push(`Author: ${meta.Author}`);
+      lines.push(`Pages: ${a.pageCount} | Words: ${a.totalWords} | Characters: ${a.totalChars} | Read Time: ${a.readMin} min | Key Facts: ${a.factCount}`);
+      lines.push("=".repeat(64));
+      if (aiText) {
+        lines.push(`\nAI SUMMARY (${aiModelUsed || "Gemini"} — ${aiLang}):`);
+        lines.push(aiText.replace(/\*\*/g, "").replace(/^#+\s*/gm, ""));
+        lines.push("\n" + "=".repeat(64));
+      }
+      lines.push("\nEXECUTIVE OVERVIEW:");
+      lines.push(a.overview || "No readable text found. If scanned, click Run Local OCR first.");
+      if (a.topKeywords.length) {
+        lines.push("\nTOP KEYWORDS:");
+        lines.push(a.topKeywords.slice(0, 12).map((k) => `${k.word} (${k.count})`).join(", "));
+      }
+      lines.push(`\nKEY POINTS (${a.keyPoints.length}):`);
+      a.keyPoints.forEach((p) => lines.push(`[p.${p.page}] • ${p.text}`));
+      if (a.facts.kvPairs.length) {
+        lines.push("\nKEY DETAILS FOUND:");
+        a.facts.kvPairs.forEach((kv) => lines.push(`• ${kv.k}: ${kv.v} [p.${kv.page}]`));
+      }
+      if (a.facts.dates.length) lines.push(`\nDATES: ${a.facts.dates.join(" | ")}`);
+      if (a.facts.amounts.length) lines.push(`AMOUNTS: ${a.facts.amounts.join(" | ")}`);
+      if (a.facts.percents.length) lines.push(`PERCENTAGES: ${a.facts.percents.join(" | ")}`);
+      if (a.facts.emails.length) lines.push(`EMAILS: ${a.facts.emails.join(" | ")}`);
+      if (a.facts.phones.length) lines.push(`PHONES: ${a.facts.phones.join(" | ")}`);
+      lines.push("\n" + "=".repeat(64));
+      lines.push("PAGE-BY-PAGE SUMMARY:");
+      a.pageSummaries.forEach((ps) => {
+        lines.push(`\n--- Page ${ps.num} (${ps.words} words) ---`);
+        if (ps.bullets.length) ps.bullets.forEach((b) => lines.push(`• ${b}`));
+        else lines.push("(No embedded text on this page)");
+      });
+      return lines.join("\n");
+    }
+
+    function renderUi() {
+      if (!pagesData.length) return;
+      const a = analyzeDocument();
+      lastAnalysis = a;
+
+      // Scanned PDF banner
+      if (a.scannedPages.length) {
+        ocrWrap.hidden = false;
+        ocrWrap.innerHTML = `
+          <div class="sum-ocr-banner">
+            <div>
+              <strong>Scanned / image-only pages detected (${a.scannedPages.length} of ${a.pageCount}):</strong>
+              Page(s) ${a.scannedPages.slice(0, 12).join(", ")}${a.scannedPages.length > 12 ? "..." : ""} have almost no selectable text. Run on-device OCR to read text from them locally.
+              <div class="sum-progress-wrap" id="sumOcrProgWrap" hidden><div class="sum-progress-bar" id="sumOcrProgBar"></div></div>
+              <div id="sumOcrProgTxt" style="font-size:0.74rem;color:var(--text-muted);margin-top:4px" hidden></div>
+            </div>
+            <div class="sum-ocr-actions">
+              <select id="sumOcrLang" class="ctrl-select" style="min-width:120px" ${ocrBusy ? "disabled" : ""}>
+                <option value="eng">English</option>
+                <option value="hin">Hindi (हिन्दी)</option>
+                <option value="mar">Marathi (मराठी)</option>
+                <option value="eng+hin">English + Hindi</option>
+                <option value="eng+mar">English + Marathi</option>
+              </select>
+              <button type="button" class="btn-choose" id="sumOcrBtn" style="padding:7px 14px;font-size:0.8rem" ${ocrBusy ? "disabled" : ""}>
+                ${ocrBusy ? "Reading OCR..." : "🔍 Run Local OCR"}
+              </button>
+            </div>
+          </div>`;
+        const ocrBtn = ocrWrap.querySelector("#sumOcrBtn");
+        if (ocrBtn) ocrBtn.addEventListener("click", runLocalOcr);
+      } else {
+        ocrWrap.hidden = true;
+        ocrWrap.innerHTML = "";
+      }
+
+      // Stats cards
+      statsWrap.hidden = false;
+      statsWrap.innerHTML = `
+        <div class="sum-stats-grid">
+          <div class="sum-stat-card"><div class="sum-stat-val">${a.pageCount}</div><div class="sum-stat-lbl">Pages</div></div>
+          <div class="sum-stat-card"><div class="sum-stat-val">${a.totalWords.toLocaleString()}</div><div class="sum-stat-lbl">Words</div></div>
+          <div class="sum-stat-card"><div class="sum-stat-val">${a.readMin} min</div><div class="sum-stat-lbl">Read Time</div></div>
+          <div class="sum-stat-card"><div class="sum-stat-val">${a.factCount}</div><div class="sum-stat-lbl">Key Facts</div></div>
+        </div>`;
+
+      tabsEl.hidden = false;
+      tabsEl.querySelectorAll("[data-sum-tab]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.sumTab === activeTab);
+      });
+
+      const metaBits = [];
+      if (meta.Title) metaBits.push(`<strong>Title:</strong> ${esc(meta.Title)}`);
+      if (meta.Author) metaBits.push(`<strong>Author:</strong> ${esc(meta.Author)}`);
+      if (meta.Subject) metaBits.push(`<strong>Subject:</strong> ${esc(meta.Subject)}`);
+      const metaHtml = metaBits.length ? `<div class="sum-meta-line">${metaBits.join(" &bull; ")}</div>` : "";
+
+      if (activeTab === "overview") {
+        if (!a.totalWords) {
+          panel.innerHTML = `<div class="sum-empty"><strong>No selectable text found in this PDF.</strong><br/>This looks like a scanned or photo-based PDF. Click <strong>🔍 Run Local OCR</strong> in the yellow bar above to read and summarize it directly inside your browser!</div>`;
+          return;
+        }
+        panel.innerHTML = `
+          ${metaHtml}
+          <div class="sum-section-title">Executive Overview</div>
+          <div class="sum-overview-box">${esc(a.overview || "Summary generated below.")}</div>
+          <div class="sum-section-title">Key Points from Document (${a.keyPoints.length})</div>
+          <ul class="sum-points-list">
+            ${a.keyPoints.map((kp) => `<li><span class="sum-pg-badge">p.${kp.page}</span><span>${esc(kp.text)}</span></li>`).join("")}
+          </ul>
+          ${a.topKeywords.length ? `
+            <div class="sum-section-title">Top Keywords &amp; Topics</div>
+            <div class="sum-kw-wrap">
+              ${a.topKeywords.map((kw) => `<span class="sum-kw-chip">${esc(kw.word)}<span>${kw.count}</span></span>`).join("")}
+            </div>` : ""}
+        `;
+      } else if (activeTab === "pages") {
+        panel.innerHTML = a.pageSummaries.map((ps) => `
+          <div class="sum-page-card">
+            <div class="sum-page-head">
+              <strong>Page ${ps.num}${ps.ocrDone ? " (OCR)" : ""}</strong>
+              <span>${ps.words.toLocaleString()} words</span>
+            </div>
+            ${ps.bullets.length
+              ? `<ul class="sum-page-bullets">${ps.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>`
+              : `<p style="font-size:0.8rem;color:var(--text-muted)">No embedded text on this page.</p>`}
+            <details class="sum-page-raw">
+              <summary>View full text of Page ${ps.num}</summary>
+              <pre>${esc(ps.text || "(Empty / image-only page)")}</pre>
+            </details>
+          </div>
+        `).join("");
+      } else if (activeTab === "facts") {
+        const maxKw = a.topKeywords[0]?.count || 1;
+        const factBox = (title, items) => items.length
+          ? `<div class="sum-fact-box"><h4>${esc(title)} (${items.length})</h4><ul>${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`
+          : "";
+        const boxesHtml = [
+          factBox("Dates Mentioned", a.facts.dates),
+          factBox("Amounts & Currency", a.facts.amounts),
+          factBox("Percentages", a.facts.percents),
+          factBox("Email Addresses", a.facts.emails),
+          factBox("Phone Numbers", a.facts.phones),
+          factBox("Links / URLs", a.facts.urls)
+        ].filter(Boolean).join("");
+        const kvHtml = a.facts.kvPairs.length
+          ? `<div class="sum-section-title">Structured Details Found (Label: Value)</div>
+             <div class="sum-facts-grid">${a.facts.kvPairs.map((kv) => `<div class="sum-fact-box" style="padding:8px 10px"><div style="font-size:0.72rem;color:var(--text-muted);font-weight:700">${esc(kv.k)} <span class="sum-pg-badge">p.${kv.page}</span></div><div style="font-size:0.82rem;color:var(--text);font-weight:600;margin-top:2px">${esc(kv.v)}</div></div>`).join("")}</div>`
+          : "";
+        const kwBars = a.topKeywords.length
+          ? `<div class="sum-section-title">Keyword Frequency</div>
+             ${a.topKeywords.slice(0, 12).map((kw) => `<div class="sum-kw-bar-row"><span class="sum-kw-bar-lbl">${esc(kw.word)}</span><div class="sum-kw-bar-track"><div class="sum-kw-bar-fill" style="width:${Math.max(6, Math.round((kw.count / maxKw) * 100))}%"></div></div><span style="min-width:26px;text-align:right;font-weight:700;color:var(--primary)">${kw.count}</span></div>`).join("")}`
+          : "";
+        panel.innerHTML = (boxesHtml || kvHtml || kwBars)
+          ? `${kvHtml}${boxesHtml ? `<div class="sum-section-title">Extracted Entities &amp; Numbers</div><div class="sum-facts-grid">${boxesHtml}</div>` : ""}${kwBars}`
+          : `<div class="sum-empty">No dates, amounts, emails, or structured key-value lines were found in this document.</div>`;
+      } else if (activeTab === "ai") {
+        const savedKey = getSavedGeminiKey();
+        panel.innerHTML = `
+          <div class="sum-ai-box">
+            <div class="sum-ai-note">
+              <strong>Optional Gemini AI Summary (Bring Your Own Free Key):</strong>
+              Get a real ChatGPT/Gemini-style rewritten summary using your own free key from
+              <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.
+              Your key stays only inside your browser (<code>localStorage</code>). When you click <strong>Generate AI Summary</strong>, extracted text is sent directly from your browser to Google Gemini API. Leave empty to stay 100% local.
+            </div>
+            <div class="sum-ai-key-row">
+              <input type="password" id="sumAiKey" class="ctrl-input" placeholder="Paste your Gemini API Key (AIza...)" value="${esc(savedKey)}" autocomplete="off" />
+              <button type="button" class="btn-secondary" id="sumAiToggleKey" style="padding:7px 11px;font-size:0.78rem">Show</button>
+              <button type="button" class="btn-secondary" id="sumAiClearKey" style="padding:7px 11px;font-size:0.78rem">Clear Key</button>
+            </div>
+            <div class="sum-ai-grid">
+              <div class="field-group" style="margin:0">
+                <label>Summary Language</label>
+                <select id="sumAiLang" class="ctrl-select">
+                  ${["English","Hindi (हिन्दी)","Marathi (मराठी)","Hinglish","Gujarati","Bengali","Tamil","Telugu","Urdu","Spanish","French","Arabic"].map((l) => `<option value="${esc(l)}" ${aiLang === l ? "selected" : ""}>${esc(l)}</option>`).join("")}
+                </select>
+              </div>
+              <div class="field-group" style="margin:0">
+                <label>Summary Style</label>
+                <select id="sumAiStyle" class="ctrl-select">
+                  <option value="complete" ${aiStyle === "complete" ? "selected" : ""}>Complete Summary + Highlights</option>
+                  <option value="short" ${aiStyle === "short" ? "selected" : ""}>Short Executive (Quick Read)</option>
+                  <option value="study" ${aiStyle === "study" ? "selected" : ""}>Study Notes &amp; Key Q&amp;A</option>
+                  <option value="detailed" ${aiStyle === "detailed" ? "selected" : ""}>Detailed Section Breakdown</option>
+                </select>
+              </div>
+              <div class="field-group" style="margin:0">
+                <label>Gemini Model</label>
+                <select id="sumAiModel" class="ctrl-select">
+                  <option value="gemini-3.8-flash" ${aiModel === "gemini-3.8-flash" ? "selected" : ""}>gemini-3.8-flash (Recommended)</option>
+                  <option value="gemini-3.5-flash-lite" ${aiModel === "gemini-3.5-flash-lite" ? "selected" : ""}>gemini-3.5-flash-lite (Lighter)</option>
+                  <option value="gemini-2.5-flash" ${aiModel === "gemini-2.5-flash" ? "selected" : ""}>gemini-2.5-flash (Fallback)</option>
+                </select>
+              </div>
+            </div>
+            <div class="field-group" style="margin:0">
+              <label>Optional Custom Question</label>
+              <input type="text" id="sumAiQ" class="ctrl-input" placeholder="e.g. Explain the main story, list all deadlines, or extract total invoice amount..." value="${esc(aiQuestion)}" />
+            </div>
+            <div class="sum-ai-actions">
+              <span class="sum-ai-badge">${savedKey ? "✓ Key saved locally in browser" : "No key saved yet"}</span>
+              <button type="button" class="btn-primary-green" id="sumAiRunBtn" ${aiBusy ? "disabled" : ""}>
+                ${aiBusy ? "⏳ Generating AI Summary..." : "✨ Generate AI Summary"}
+              </button>
+            </div>
+            ${aiError ? `<div class="sum-ai-error">${esc(aiError)}</div>` : ""}
+          </div>
+          ${aiText ? `
+            <div class="sum-section-title" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px">
+              <span>AI Summary Result</span>
+              <span class="sum-ai-badge">${esc(aiModelUsed || aiModel)} &bull; ${esc(aiLang)}</span>
+            </div>
+            ${aiSampleNote ? `<div style="font-size:0.74rem;color:var(--text-muted);margin-bottom:8px">ℹ️ ${esc(aiSampleNote)}</div>` : ""}
+            <div class="sum-ai-output">${safeMarkdownToHtml(aiText)}</div>
+          ` : (!aiBusy ? `<div class="sum-empty" style="padding:18px 12px">Paste your free Gemini API key above and click <strong>✨ Generate AI Summary</strong> to get a natural, rewritten summary of <strong>${esc(file?.name || "this PDF")}</strong>.</div>` : "")}
+        `;
+
+        const keyInput = panel.querySelector("#sumAiKey");
+        const toggleBtn = panel.querySelector("#sumAiToggleKey");
+        const clearBtn = panel.querySelector("#sumAiClearKey");
+        const langSel = panel.querySelector("#sumAiLang");
+        const styleSel = panel.querySelector("#sumAiStyle");
+        const modelSel = panel.querySelector("#sumAiModel");
+        const qInput = panel.querySelector("#sumAiQ");
+        const runBtn = panel.querySelector("#sumAiRunBtn");
+
+        if (keyInput) keyInput.addEventListener("input", () => setSavedGeminiKey(keyInput.value.trim()));
+        if (toggleBtn && keyInput) {
+          toggleBtn.addEventListener("click", () => {
+            const isPwd = keyInput.type === "password";
+            keyInput.type = isPwd ? "text" : "password";
+            toggleBtn.textContent = isPwd ? "Hide" : "Show";
+          });
+        }
+        if (clearBtn) {
+          clearBtn.addEventListener("click", () => {
+            setSavedGeminiKey("");
+            aiText = "";
+            aiError = "";
+            renderUi();
+            window.showToast("Gemini API key cleared from browser.");
+          });
+        }
+        if (langSel) langSel.addEventListener("change", () => { aiLang = langSel.value; });
+        if (styleSel) styleSel.addEventListener("change", () => { aiStyle = styleSel.value; });
+        if (modelSel) modelSel.addEventListener("change", () => { aiModel = modelSel.value; });
+        if (qInput) qInput.addEventListener("input", () => { aiQuestion = qInput.value; });
+        if (runBtn) runBtn.addEventListener("click", () => runGeminiSummary(keyInput ? keyInput.value.trim() : getSavedGeminiKey()));
+      } else {
+        const q = fullSearch.trim().toLowerCase();
+        const combined = a.pageSummaries.map((ps) => `=== Page ${ps.num} (${ps.words} words) ===\n${ps.text || "(No embedded text)"}`).join("\n\n");
+        const filteredText = q
+          ? combined.split("\n").filter((ln) => ln.startsWith("=== Page") || ln.toLowerCase().includes(q)).join("\n")
+          : combined;
+        const matchCount = q
+          ? combined.split("\n").filter((ln) => !ln.startsWith("=== Page") && ln.toLowerCase().includes(q)).length
+          : 0;
+        panel.innerHTML = `
+          <div class="sum-search-row">
+            <input type="text" id="sumFullSearch" class="ctrl-input" placeholder="Search inside extracted PDF text..." value="${esc(fullSearch)}" />
+            <span class="ctrl-label" id="sumFullMatchCount" style="margin:0;white-space:nowrap"${q ? "" : " hidden"}>${q ? `${matchCount} line(s)` : ""}</span>
+          </div>
+          <textarea id="sumFullArea" class="ctrl-textarea" rows="16" readonly>${esc(filteredText)}</textarea>
+        `;
+        const srch = panel.querySelector("#sumFullSearch");
+        const area = panel.querySelector("#sumFullArea");
+        const cntEl = panel.querySelector("#sumFullMatchCount");
+        if (srch && area) {
+          srch.addEventListener("input", () => {
+            fullSearch = srch.value;
+            const lq = fullSearch.trim().toLowerCase();
+            if (!lq) {
+              area.value = combined;
+              if (cntEl) { cntEl.hidden = true; cntEl.textContent = ""; }
+              return;
+            }
+            const linesArr = combined.split("\n");
+            area.value = linesArr.filter((ln) => ln.startsWith("=== Page") || ln.toLowerCase().includes(lq)).join("\n");
+            const mc = linesArr.filter((ln) => !ln.startsWith("=== Page") && ln.toLowerCase().includes(lq)).length;
+            if (cntEl) { cntEl.hidden = false; cntEl.textContent = `${mc} line(s)`; }
+          });
+        }
+      }
+    }
+
+    async function runLocalOcr() {
+      if (!pdfBytes || !pagesData.length || ocrBusy) return;
+      const targets = pagesData.filter((p) => tokenizeUnicode(p.text).length < 4);
+      if (!targets.length) return;
+      const lang = ocrWrap.querySelector("#sumOcrLang")?.value || "eng";
+      const progWrap = ocrWrap.querySelector("#sumOcrProgWrap");
+      const progBar = ocrWrap.querySelector("#sumOcrProgBar");
+      const progTxt = ocrWrap.querySelector("#sumOcrProgTxt");
+      ocrBusy = true;
+      const btn = ocrWrap.querySelector("#sumOcrBtn");
+      if (btn) { btn.disabled = true; btn.textContent = "Loading OCR..."; }
+      if (progWrap) progWrap.hidden = false;
+      if (progTxt) { progTxt.hidden = false; progTxt.textContent = "Loading local OCR engine (first run downloads language data)..."; }
+      try {
+        await loadExternalScriptOnce("pdffox-tesseract-js", "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");
+        if (!window.Tesseract) throw new Error("OCR engine failed to initialize.");
+        const jsDoc = await openPdfJs(pdfBytes);
+        for (let idx = 0; idx < targets.length; idx++) {
+          const pgObj = targets[idx];
+          if (progTxt) progTxt.textContent = `OCR reading Page ${pgObj.num} (${idx + 1}/${targets.length})...`;
+          if (progBar) progBar.style.width = `${Math.round(((idx) / targets.length) * 100)}%`;
+          const canvas = document.createElement("canvas");
+          await renderPdfPage(jsDoc, pgObj.num, 2.0, canvas);
+          const res = await window.Tesseract.recognize(canvas, lang, {
+            logger: (m) => {
+              if (m.status === "recognizing text" && typeof m.progress === "number" && progBar && progTxt) {
+                const overall = Math.round(((idx + m.progress) / targets.length) * 100);
+                progBar.style.width = overall + "%";
+                progTxt.textContent = `OCR reading Page ${pgObj.num} (${idx + 1}/${targets.length}) — ${Math.round(m.progress * 100)}%`;
+              }
+            }
+          });
+          const recognized = String(res?.data?.text || "").trim();
+          pgObj.text = recognized;
+          pgObj.lineObjs = recognized.split(/\n+/).map((t) => ({ text: t.trim(), h: 11 })).filter((x) => x.text);
+          pgObj.ocrDone = true;
+        }
+        ocrBusy = false;
+        activeTab = "overview";
+        renderUi();
+        setStatus(statusEl, `OCR complete on ${targets.length} scanned page(s)! Summary updated.`, "success");
+      } catch (err) {
+        ocrBusy = false;
+        renderUi();
+        setStatus(statusEl, err.message || "OCR failed. Try again or check internet for language pack.", "error");
+      }
+    }
+
+    async function runGeminiSummary(rawKey) {
+      if (aiBusy) return;
+      const apiKey = (rawKey || "").trim();
+      if (!apiKey) {
+        aiError = "Please paste your free Google AI Studio Gemini API key first (from aistudio.google.com/apikey).";
+        renderUi();
+        return;
+      }
+      if (!lastAnalysis || !lastAnalysis.totalWords) {
+        aiError = "No selectable text found in this PDF. If it is a scanned PDF, click Run Local OCR first.";
+        renderUi();
+        return;
+      }
+      setSavedGeminiKey(apiKey);
+      aiBusy = true;
+      aiError = "";
+      renderUi();
+      setStatus(statusEl, `Calling Gemini API (${aiModel}) directly from your browser...`);
+
+      const sampled = buildAiSampledText(lastAnalysis, 90000);
+      aiSampleNote = sampled.note;
+
+      const stylePrompts = {
+        complete: "Write a clear, well-structured complete summary using Markdown headings (## Overview, ## Main Story / Key Sections, ## Important Facts & Details, ## Key Takeaways) and concise bullet points.",
+        short: "Write a concise executive summary: 1 short paragraph under ## Overview followed by 5-7 sharp bullet points under ## Key Takeaways.",
+        study: "Create easy-to-revise study notes using ## Core Concepts, ## Important Facts & Definitions, and ## Quick Q&A (4-6 helpful question-answer pairs).",
+        detailed: "Provide a thorough, section-by-section breakdown covering the beginning, middle, and ending/conclusion of the document, preserving important names, dates, numbers, and decisions."
+      };
+
+      const prompt = [
+        `You are a careful document summarizer. Summarize the PDF text below in ${aiLang}.`,
+        stylePrompts[aiStyle] || stylePrompts.complete,
+        aiQuestion.trim() ? `Also clearly answer this specific question under ## Answer to Your Question: ${aiQuestion.trim()}` : "",
+        `Note: Ignore garbled OCR artifacts, repeated screenplay formatting cues like INT., EXT., CUT TO, CONT'D, and focus on real meaning.`,
+        `File name: ${file ? file.name : "Document"} (${lastAnalysis.pageCount} pages, ${lastAnalysis.totalWords} words).`,
+        `\n---\n${sampled.text}\n---`
+      ].filter(Boolean).join("\n\n");
+
+      const modelsToTry = [aiModel, "gemini-3.5-flash-lite", "gemini-2.5-flash"].filter((m, i, arr) => arr.indexOf(m) === i);
+      let succeeded = false;
+      let lastErrMsg = "Request failed.";
+
+      try {
+        for (let i = 0; i < modelsToTry.length; i++) {
+          const mdl = modelsToTry[i];
+          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mdl)}:generateContent`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": apiKey
+            },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.35 }
+            })
+          });
+          let data = null;
+          try { data = await resp.json(); } catch (_) {}
+          if (resp.ok) {
+            const parts = data?.candidates?.[0]?.content?.parts || [];
+            const txt = parts.map((p) => p.text || "").join("\n").trim();
+            if (txt) {
+              aiText = txt;
+              aiModelUsed = mdl;
+              succeeded = true;
+              break;
+            }
+            lastErrMsg = "Gemini returned an empty response (content may have been filtered or blocked).";
+            break;
+          }
+          const apiMsg = data?.error?.message || `HTTP ${resp.status}`;
+          if (resp.status === 404 && i < modelsToTry.length - 1) {
+            lastErrMsg = apiMsg;
+            continue; // Try next fallback model ID automatically
+          }
+          if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
+            lastErrMsg = `Invalid or unauthorized API key (${apiMsg}). Double-check your key from Google AI Studio.`;
+          } else if (resp.status === 429) {
+            lastErrMsg = `Free-tier rate limit reached (${apiMsg}). Wait 30-60 seconds or switch to gemini-3.5-flash-lite.`;
+          } else {
+            lastErrMsg = `Gemini API error: ${apiMsg}`;
+          }
+          break;
+        }
+        if (succeeded) {
+          setStatus(statusEl, `AI Summary generated cleanly with ${aiModelUsed}!`, "success");
+        } else {
+          aiError = lastErrMsg;
+          setStatus(statusEl, lastErrMsg, "error");
+        }
+      } catch (err) {
+        aiError = "Network error calling Gemini API. Check your internet connection and try again.";
+        setStatus(statusEl, aiError, "error");
+      } finally {
+        aiBusy = false;
+        renderUi();
+      }
+    }
+
+    async function createSummaryPdf(a) {
+      const { PDFDocument, StandardFonts, rgb } = ensurePdfLib();
+      const doc = await PDFDocument.create();
+      const reportText = buildPlainTextReport(a);
+      const sourceTextOnly = `${file ? file.name : ""} ${meta.Title || ""} ${meta.Author || ""} ${a.fullTextAll || ""}`;
+      const hasNonLatin = /[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/.test(sourceTextOnly);
+
+      if (!hasNonLatin) {
+        const fReg = await doc.embedFont(StandardFonts.Helvetica);
+        const fBold = await doc.embedFont(StandardFonts.HelveticaBold);
+        const [pw, ph] = PAGE_SIZES.A4;
+        const margin = 44;
+        const maxW = pw - margin * 2;
+        let pg = doc.addPage([pw, ph]);
+        let y = ph - margin;
+        const safeWin = (s) => String(s || "").replace(/[•▪◦●]/g, "-").replace(/[—–]/g, "-").replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, "?");
+
+        const addHeader = () => {
+          pg.drawRectangle({ x: 0, y: ph - 34, width: pw, height: 34, color: rgb(0.145, 0.388, 0.922) });
+          pg.drawText("PDFFoxTools - PDF Summary Report", { x: margin, y: ph - 22, size: 11, font: fBold, color: rgb(1, 1, 1) });
+          y = ph - 58;
+        };
+        const ensureSpace = (need = 16) => {
+          if (y - need < margin) {
+            pg = doc.addPage([pw, ph]);
+            y = ph - margin;
+          }
+        };
+        const drawWrapped = (txt, size, bold, color, indent = 0) => {
+          const font = bold ? fBold : fReg;
+          const approxChars = Math.max(24, Math.floor((maxW - indent) / (size * 0.51)));
+          wrapLines(safeWin(txt), approxChars).forEach((ln) => {
+            ensureSpace(size + 5);
+            pg.drawText(ln, { x: margin + indent, y, size, font, color });
+            y -= size + 5;
+          });
+        };
+
+        addHeader();
+        drawWrapped(`File: ${file ? file.name : "Document"}`, 13, true, rgb(0.06, 0.09, 0.16));
+        drawWrapped(`Pages: ${a.pageCount}  |  Words: ${a.totalWords}  |  Read Time: ${a.readMin} min  |  Key Facts: ${a.factCount}`, 9.5, false, rgb(0.39, 0.45, 0.55));
+        y -= 6;
+        drawWrapped("Executive Overview", 11.5, true, rgb(0.145, 0.388, 0.922));
+        drawWrapped(a.overview || "No embedded text found.", 9.8, false, rgb(0.12, 0.16, 0.23));
+        y -= 6;
+        if (a.topKeywords.length) {
+          drawWrapped("Top Keywords", 11.5, true, rgb(0.145, 0.388, 0.922));
+          drawWrapped(a.topKeywords.slice(0, 14).map((k) => `${k.word} (${k.count})`).join(", "), 9.5, false, rgb(0.2, 0.25, 0.33));
+          y -= 6;
+        }
+        drawWrapped(`Key Points (${a.keyPoints.length})`, 11.5, true, rgb(0.145, 0.388, 0.922));
+        a.keyPoints.forEach((kp) => drawWrapped(`[p.${kp.page}]  ${kp.text}`, 9.5, false, rgb(0.09, 0.12, 0.18), 6));
+        if (a.facts.kvPairs.length || a.facts.dates.length || a.facts.amounts.length) {
+          y -= 6;
+          drawWrapped("Key Facts & Details", 11.5, true, rgb(0.145, 0.388, 0.922));
+          a.facts.kvPairs.forEach((kv) => drawWrapped(`• ${kv.k}: ${kv.v} (p.${kv.page})`, 9.2, false, rgb(0.15, 0.2, 0.28), 6));
+          if (a.facts.dates.length) drawWrapped(`Dates: ${a.facts.dates.join(", ")}`, 9.2, false, rgb(0.15, 0.2, 0.28), 6);
+          if (a.facts.amounts.length) drawWrapped(`Amounts: ${a.facts.amounts.join(", ")}`, 9.2, false, rgb(0.15, 0.2, 0.28), 6);
+          if (a.facts.emails.length) drawWrapped(`Emails: ${a.facts.emails.join(", ")}`, 9.2, false, rgb(0.15, 0.2, 0.28), 6);
+          if (a.facts.phones.length) drawWrapped(`Phones: ${a.facts.phones.join(", ")}`, 9.2, false, rgb(0.15, 0.2, 0.28), 6);
+        }
+        y -= 6;
+        drawWrapped("Page-by-Page Highlights", 11.5, true, rgb(0.145, 0.388, 0.922));
+        a.pageSummaries.forEach((ps) => {
+          ensureSpace(22);
+          drawWrapped(`Page ${ps.num} (${ps.words} words)`, 10, true, rgb(0.06, 0.09, 0.16));
+          (ps.bullets.length ? ps.bullets : ["(No embedded text)"]).forEach((b) => drawWrapped(`• ${b}`, 9.1, false, rgb(0.18, 0.23, 0.3), 8));
+          y -= 3;
+        });
+      } else {
+        // Unicode / Hindi / Marathi safe rendering via high-res Canvas -> JPG pages
+        const cw = 1190, ch = 1684, pad = 72;
+        const makePageCanvas = () => {
+          const c = document.createElement("canvas");
+          c.width = cw; c.height = ch;
+          const x = c.getContext("2d");
+          x.fillStyle = "#ffffff";
+          x.fillRect(0, 0, cw, ch);
+          return { c, x };
+        };
+        let { c, x } = makePageCanvas();
+        const pages = [c];
+        x.fillStyle = "#2563eb";
+        x.fillRect(0, 0, cw, 74);
+        x.fillStyle = "#ffffff";
+        x.font = "bold 28px Arial, sans-serif";
+        x.fillText("PDFFoxTools — PDF Summary Report", pad, 48);
+        let y = 128;
+        const lineH = 34;
+        const wrapCanvas = (str, font, maxW) => {
+          x.font = font;
+          const words = String(str || "").split(/\s+/);
+          const out = [];
+          let cur = "";
+          words.forEach((w) => {
+            const test = cur ? cur + " " + w : w;
+            if (x.measureText(test).width > maxW && cur) { out.push(cur); cur = w; }
+            else cur = test;
+          });
+          if (cur) out.push(cur);
+          return out;
+        };
+        reportText.split("\n").forEach((raw) => {
+          const isHead = /^(PDF SUMMARY|EXECUTIVE OVERVIEW|TOP KEYWORDS|KEY POINTS|KEY DETAILS|PAGE-BY-PAGE|--- Page)/.test(raw);
+          const font = isHead ? "bold 23px Arial, sans-serif" : "21px Arial, sans-serif";
+          const color = isHead ? "#1d4ed8" : "#0f172a";
+          const wrapped = raw.trim() ? wrapCanvas(raw, font, cw - pad * 2) : [""];
+          wrapped.forEach((ln) => {
+            if (y > ch - pad) {
+              ({ c, x } = makePageCanvas());
+              pages.push(c);
+              y = pad + 24;
+            }
+            x.font = font;
+            x.fillStyle = color;
+            x.fillText(ln, pad, y);
+            y += ln ? lineH : 16;
+          });
+        });
+        for (const cv of pages) {
+          const blob = await new Promise((res) => cv.toBlob(res, "image/jpeg", 0.9));
+          const img = await doc.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+          const pg = doc.addPage(PAGE_SIZES.A4);
+          pg.drawImage(img, { x: 0, y: 0, width: PAGE_SIZES.A4[0], height: PAGE_SIZES.A4[1] });
+        }
+      }
+
+      downloadBytes(await doc.save({ useObjectStreams: true }), `${baseName(file?.name)}-summary.pdf`);
+    }
+
+    wireFilePicker(tool, ctx, async (files) => {
+      if (!files.length) return;
+      file = files[0];
+      ocrBusy = false;
+      aiBusy = false;
+      aiText = "";
+      aiError = "";
+      aiSampleNote = "";
+      fullSearch = "";
+      const resMount = document.getElementById("resultPanelMount");
+      if (resMount) resMount.innerHTML = "";
+      try {
+        setStatus(statusEl, "Reading & summarizing PDF locally...");
+        pdfBytes = await readBytes(file);
+        const jsDoc = await openPdfJs(pdfBytes);
+        try {
+          const md = await jsDoc.getMetadata();
+          meta = (md && md.info) || {};
+        } catch (_) {
+          meta = {};
+        }
+        pagesData = [];
+        for (let i = 1; i <= jsDoc.numPages; i++) {
+          const pg = await jsDoc.getPage(i);
+          const tc = await pg.getTextContent();
+          const lineObjs = extractLineRows(tc);
+          const text = lineObjs.map((r) => r.text).join("\n");
+          pagesData.push({ num: i, text, lineObjs, ocrDone: false });
+        }
+        activeTab = "overview";
+        renderUi();
+        const a = lastAnalysis;
+        if (a && a.scannedPages.length === a.pageCount) {
+          setStatus(statusEl, "Scanned PDF detected — click Run Local OCR above to extract & summarize text.", "error");
+        } else if (a && a.scannedPages.length) {
+          setStatus(statusEl, `Summary ready! (${a.scannedPages.length} scanned page(s) available for optional OCR.)`, "success");
+        } else {
+          setStatus(statusEl, `Complete summary ready from ${jsDoc.numPages} page(s) (${a.totalWords.toLocaleString()} words)!`, "success");
+        }
+      } catch (err) {
+        setStatus(statusEl, err.message || "Could not read this PDF.", "error");
+      }
+    });
+
+    ctx.body.querySelectorAll("#sumLenGroup [data-len]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        summaryMode = btn.dataset.len;
+        ctx.body.querySelectorAll("#sumLenGroup [data-len]").forEach((b) => b.classList.toggle("active", b === btn));
+        if (pagesData.length) renderUi();
+      });
+    });
+
+    tabsEl.querySelectorAll("[data-sum-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeTab = btn.dataset.sumTab;
+        if (pagesData.length) renderUi();
+      });
+    });
+
+    ctx.body.querySelector("#sumCopyBtn").addEventListener("click", () => {
+      if (!lastAnalysis) { setStatus(statusEl, "Upload a PDF first.", "error"); return; }
+      const toCopy = (activeTab === "ai" && aiText) ? aiText : buildPlainTextReport(lastAnalysis);
+      navigator.clipboard?.writeText(toCopy);
+      window.showToast((activeTab === "ai" && aiText) ? "AI summary copied!" : "Complete summary copied!");
+    });
+
+    ctx.body.querySelector("#sumTxtBtn").addEventListener("click", () => {
+      if (!lastAnalysis) { setStatus(statusEl, "Upload a PDF first.", "error"); return; }
+      downloadBlob(new Blob([buildPlainTextReport(lastAnalysis)], { type: "text/plain;charset=utf-8" }), `${baseName(file?.name)}-summary.txt`);
+      setStatus(statusEl, "Summary TXT ready — click Download below!", "success");
+    });
+
+    ctx.body.querySelector("#sumPdfBtn").addEventListener("click", async () => {
+      if (!lastAnalysis) { setStatus(statusEl, "Upload a PDF first.", "error"); return; }
+      try {
+        setStatus(statusEl, "Generating formatted Summary PDF...");
+        await createSummaryPdf(lastAnalysis);
+        setStatus(statusEl, "Summary PDF ready — click Download below!", "success");
+      } catch (err) {
+        setStatus(statusEl, err.message || "Could not create Summary PDF.", "error");
+      }
+    });
+  }
+
+  /* =====================================================================
      16. PDF INFO / COMPARE / UNLOCK / FORMS
      ===================================================================== */
   function mountInfoCompare(tool, ctx) {
@@ -5239,7 +6372,8 @@
       if (id === "qr-code-pdf") return mountQrPdf(tool, ctx);
       if (["images-to-pdf", "jpg-to-pdf", "png-to-pdf", "webp-to-pdf", "svg-to-pdf", "scan-to-pdf"].includes(id)) return mountImagesToPdf(tool, ctx);
       if (["pdf-to-jpg", "pdf-to-png", "pdf-to-images-zip", "pdf-snapshot", "extract-pdf-images"].includes(id)) return mountPdfToImages(tool, ctx);
-      if (["pdf-ocr", "pdf-to-word", "pdf-to-excel", "ai-summarizer", "translate-pdf"].includes(id)) return mountTextExtractor(tool, ctx);
+      if (id === "ai-summarizer") return mountPdfSummarizer(tool, ctx);
+      if (["pdf-ocr", "pdf-to-word", "pdf-to-excel", "translate-pdf"].includes(id)) return mountTextExtractor(tool, ctx);
       if (["pdf-info", "compare-pdfs", "unlock-pdf", "pdf-forms"].includes(id)) return mountInfoCompare(tool, ctx);
       if (["compress-image-kb", "image-resizer", "image-to-webp", "png-to-jpg", "rotate-flip-image"].includes(id)) return mountImageTool(tool, ctx);
       if (["passport-photo-maker", "exam-signature-resizer"].includes(id)) return mountPassportStudio(tool, ctx);
