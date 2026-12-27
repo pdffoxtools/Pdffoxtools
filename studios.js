@@ -7428,7 +7428,7 @@
             <button type="button" class="sum-seg-btn" data-len="all">All Key Points</button>
           </div>
         </div>
-        <span class="ctrl-label" style="margin:0;color:var(--badge-green)">100% Local Default &bull; Optional AI</span>
+        <span class="ctrl-label" style="margin:0;color:var(--badge-green)">100% Local Processing</span>
       </div>
 
       <div id="sumOcrWrap" hidden></div>
@@ -7439,7 +7439,6 @@
         <button type="button" class="sum-tab-btn" data-sum-tab="pages">📄 Page-by-Page</button>
         <button type="button" class="sum-tab-btn" data-sum-tab="facts">🔢 Key Facts &amp; Keywords</button>
         <button type="button" class="sum-tab-btn" data-sum-tab="full">📝 Full PDF Text</button>
-        <button type="button" class="sum-tab-btn sum-tab-ai" data-sum-tab="ai">✨ AI Summary (Gemini)</button>
       </div>
 
       <div class="sum-panel" id="sumPanel">
@@ -9128,71 +9127,62 @@
      15c. IN-PAGE TRANSLATE PDF STUDIO (Side-by-Side Live Gemini AI + Chunked Fallback)
      ===================================================================== */
   function mountTranslatePdf(tool, ctx) {
-    const LS_GEMINI_KEY = "pdffox_gemini_key_v1";
-    let file = null, extractedText = "", translatedText = "", pagesText = [], busy = false;
-    const getKey = () => { try { return (localStorage.getItem(LS_GEMINI_KEY) || "").trim(); } catch (_) { return ""; } };
-    const setKey = (v) => { try { if (v) localStorage.setItem(LS_GEMINI_KEY, v.trim()); else localStorage.removeItem(LS_GEMINI_KEY); } catch (_) {} };
+    let file = null, pdfBytes = null, extractedText = "", pagesText = [], ocrBusy = false, totalPages = 0;
 
     ctx.body.innerHTML = `
-      <div class="sum-ai-box" style="margin-bottom:10px">
-        <div class="sum-ai-note" style="margin-bottom:8px">
-          <strong>Translate Directly Inside This Page!</strong>
-          Paste your free <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio Gemini key</a> once (shared automatically with PDF Summarizer, saved only in your browser) to see the live translation side-by-side &amp; download a Translated PDF. <em>Or leave blank and use the free chunked Google Translate buttons below.</em>
+      <div class="sig-steps-bar">
+        <div class="sig-step-pill"><span class="sig-step-num">1</span><span><strong>Upload PDF</strong> (or run OCR if scanned) — text extracts locally</span></div>
+        <div class="sig-step-pill"><span class="sig-step-num">2</span><span><strong>Pick Language</strong> (Hindi, Marathi, English, Gujarati, Arabic…)</span></div>
+        <div class="sig-step-pill"><span class="sig-step-num">3</span><span>Click <strong>Open in Google Translate</strong> (no API key, 100% free!)</span></div>
+      </div>
+
+      <div class="form-grid" style="margin-bottom:10px">
+        <div class="field-group" style="margin:0">
+          <label>Translate Into Language</label>
+          <select id="trLang" class="ctrl-select">
+            <option value="Hindi (हिन्दी)" data-gt="hi" selected>Hindi (हिन्दी)</option>
+            <option value="Marathi (मराठी)" data-gt="mr">Marathi (मराठी)</option>
+            <option value="English" data-gt="en">English</option>
+            <option value="Gujarati (ગુજરાતી)" data-gt="gu">Gujarati (ગુજરાતી)</option>
+            <option value="Bengali (বাংলা)" data-gt="bn">Bengali (বাংলা)</option>
+            <option value="Tamil (தமிழ்)" data-gt="ta">Tamil (தமிழ்)</option>
+            <option value="Telugu (తెలుగు)" data-gt="te">Telugu (తెలుగు)</option>
+            <option value="Punjabi (ਪੰਜਾਬੀ)" data-gt="pa">Punjabi (ਪੰਜਾਬੀ)</option>
+            <option value="Urdu (اردو)" data-gt="ur">Urdu (اردو)</option>
+            <option value="Spanish (Español)" data-gt="es">Spanish (Español)</option>
+            <option value="French (Français)" data-gt="fr">French (Français)</option>
+            <option value="German (Deutsch)" data-gt="de">German (Deutsch)</option>
+            <option value="Portuguese (Português)" data-gt="pt">Portuguese (Português)</option>
+            <option value="Italian (Italiano)" data-gt="it">Italian (Italiano)</option>
+            <option value="Arabic (العربية)" data-gt="ar">Arabic (العربية)</option>
+            <option value="Russian" data-gt="ru">Russian</option>
+            <option value="Japanese" data-gt="ja">Japanese</option>
+            <option value="Chinese (Simplified)" data-gt="zh-CN">Chinese (Simplified)</option>
+          </select>
         </div>
-        <div class="sum-ai-key-row" style="margin-bottom:8px">
-          <input type="password" id="trKey" class="ctrl-input" placeholder="Gemini API Key (AIza...) — optional for in-page translation" value="${esc(getKey())}" autocomplete="off" />
-          <button type="button" class="btn-secondary" id="trToggleKey" style="padding:6px 11px;font-size:0.8rem">Show</button>
-          <button type="button" class="btn-secondary" id="trClearKey" style="padding:6px 11px;font-size:0.8rem">Clear</button>
-        </div>
-        <div class="form-grid" style="margin-bottom:0">
-          <div class="field-group" style="margin:0">
-            <label>Translate Into Language</label>
-            <select id="trLang" class="ctrl-select">
-              <option value="Hindi (हिन्दी)" data-gt="hi" selected>Hindi (हिन्दी)</option>
-              <option value="Marathi (मराठी)" data-gt="mr">Marathi (मराठी)</option>
-              <option value="English" data-gt="en">English</option>
-              <option value="Hinglish (Hindi in English letters)" data-gt="hi">Hinglish</option>
-              <option value="Gujarati (ગુજરાતી)" data-gt="gu">Gujarati (ગુજરાતી)</option>
-              <option value="Bengali (বাংলা)" data-gt="bn">Bengali (বাংলা)</option>
-              <option value="Tamil (தமிழ்)" data-gt="ta">Tamil (தமிழ்)</option>
-              <option value="Telugu (తెలుగు)" data-gt="te">Telugu (తెలుగు)</option>
-              <option value="Punjabi (ਪੰਜਾਬੀ)" data-gt="pa">Punjabi (ਪੰਜਾਬੀ)</option>
-              <option value="Urdu (اردو)" data-gt="ur">Urdu (اردو)</option>
-              <option value="Spanish (Español)" data-gt="es">Spanish (Español)</option>
-              <option value="French (Français)" data-gt="fr">French (Français)</option>
-              <option value="German (Deutsch)" data-gt="de">German (Deutsch)</option>
-              <option value="Arabic (العربية)" data-gt="ar">Arabic (العربية)</option>
-              <option value="Russian" data-gt="ru">Russian</option>
-              <option value="Japanese" data-gt="ja">Japanese</option>
-              <option value="Chinese (Simplified)" data-gt="zh-CN">Chinese (Simplified)</option>
-            </select>
-          </div>
-          <div class="field-group" style="margin:0;justify-content:flex-end">
-            <button type="button" class="btn-primary-green" id="trRunAi" style="width:100%">✨ Translate Right Here</button>
-          </div>
+        <div class="field-group" style="margin:0;justify-content:flex-end">
+          <button type="button" class="btn-primary-green" id="trGTransTop" style="width:100%">🌐 Open in Google Translate</button>
         </div>
       </div>
 
-      <div class="tr-split-grid">
-        <div class="tr-pane">
-          <label><span>Original PDF Text</span><span id="trOrigStats" style="color:var(--text-muted);font-weight:600">0 chars</span></label>
-          <textarea id="trOrig" class="ctrl-textarea" rows="12" placeholder="Upload a PDF above — or paste any text directly here to translate!"></textarea>
-        </div>
-        <div class="tr-pane">
-          <label><span>Translated Output</span><span id="trOutStats" style="color:var(--badge-green);font-weight:600">Live result appears here</span></label>
-          <textarea id="trOut" class="ctrl-textarea" rows="12" placeholder="Click '✨ Translate Right Here' to see the full translation directly inside this box…"></textarea>
-        </div>
+      <div id="trOcrWrap" hidden></div>
+
+      <div class="field-group" style="margin-top:8px">
+        <label style="display:flex;justify-content:space-between;align-items:center">
+          <span>Extracted PDF Text (editable — you can also paste text directly)</span>
+          <span id="trOrigStats" style="color:var(--text-muted);font-weight:600">0 chars</span>
+        </label>
+        <textarea id="trOrig" class="ctrl-textarea" rows="12" placeholder="Upload a PDF above — or paste any text directly here to translate in Google Translate!"></textarea>
       </div>
 
       <div class="tr-chunk-row" id="trChunks"></div>
 
       <div class="studio-footer">
-        <div class="studio-status" id="trStatus">Upload a PDF or paste text above.</div>
+        <div class="studio-status" id="trStatus">Upload a PDF or paste text above — 100% free, no login or API key!</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn-secondary" id="trCopy">Copy Translation</button>
-          <button type="button" class="btn-secondary" id="trGTrans">🌐 Open in Google Translate</button>
+          <button type="button" class="btn-secondary" id="trCopy">Copy Text</button>
           <button type="button" class="btn-secondary" id="trTxt">⚙️ Create TXT</button>
-          <button type="button" class="btn-primary-green" id="trPdf">⚙️ Create Translated PDF</button>
+          <button type="button" class="btn-primary-green" id="trPdf">⚙️ Create PDF</button>
         </div>
       </div>
     `;
@@ -9206,8 +9196,8 @@
       const box = el("trChunks");
       if (!txt || txt.length <= 1800) { box.innerHTML = ""; return; }
       const chunks = [];
-      for (let i = 0; i < txt.length && chunks.length < 10; i += 1800) chunks.push(txt.slice(i, i + 1800));
-      box.innerHTML = `<span class="ctrl-label" style="margin:0;align-self:center">Google Translate Parts:</span>` +
+      for (let i = 0; i < txt.length && chunks.length < 12; i += 1800) chunks.push(txt.slice(i, i + 1800));
+      box.innerHTML = `<span class="ctrl-label" style="margin:0;align-self:center">Long PDF — Open Part in Google Translate:</span>` +
         chunks.map((_, i) => `<button type="button" class="crop-chip" data-tr-part="${i}">Open Part ${i + 1}</button>`).join("");
       box.querySelectorAll("[data-tr-part]").forEach((b) => {
         b.addEventListener("click", () => {
@@ -9218,112 +9208,136 @@
       });
     }
 
-    el("trKey").addEventListener("input", () => setKey(el("trKey").value));
-    el("trToggleKey").addEventListener("click", () => {
-      const k = el("trKey");
-      k.type = k.type === "password" ? "text" : "password";
-      el("trToggleKey").textContent = k.type === "password" ? "Show" : "Hide";
-    });
-    el("trClearKey").addEventListener("click", () => { setKey(""); el("trKey").value = ""; window.showToast("Key cleared."); });
     el("trOrig").addEventListener("input", updateChunks);
 
     wireFilePicker(tool, ctx, async (files) => {
       const rm = document.getElementById("resultPanelMount"); if (rm) rm.innerHTML = "";
+      const ocrWrap = el("trOcrWrap");
+      if (ocrWrap) { ocrWrap.hidden = true; ocrWrap.innerHTML = ""; }
       if (!files.length) return;
       file = files[0];
       try {
         setStatus(statusEl, "Extracting PDF text locally...");
-        const jsDoc = await openPdfJs(await readBytes(file));
+        pdfBytes = await readBytes(file);
+        const jsDoc = await openPdfJs(pdfBytes);
+        totalPages = jsDoc.numPages;
         pagesText = [];
+        let realChars = 0;
+        const emptyPages = [];
         for (let i = 1; i <= jsDoc.numPages; i++) {
           const pg = await jsDoc.getPage(i);
           const tc = await pg.getTextContent();
           const txt = (tc.items || []).map((it) => it.str || "").join(" ").replace(/\s+/g, " ").trim();
+          realChars += txt.length;
+          if (txt.length < 4) emptyPages.push(i);
           pagesText.push(`--- Page ${i} ---\n${txt}`);
         }
+
+        if (realChars < 10) {
+          extractedText = "";
+          el("trOrig").value = "";
+          el("trOrig").placeholder = `No selectable text found on ${jsDoc.numPages} page(s) — this PDF contains images/scans. Click 'Run Local OCR' above or paste text manually here.`;
+          updateChunks();
+          if (ocrWrap) {
+            ocrWrap.hidden = false;
+            ocrWrap.innerHTML = `
+              <div class="sum-ocr-banner" style="margin-top:8px">
+                <div>
+                  <strong>Image / Scanned PDF detected (${jsDoc.numPages} page(s) have no selectable text)!</strong>
+                  PDFs saved as images (including Hindi/Unicode summary exports) cannot be read directly without OCR. Click <strong>Run Local OCR</strong> to extract text right inside your browser:
+                  <div class="sum-progress-wrap" id="trOcrProgWrap" hidden><div class="sum-progress-bar" id="trOcrProgBar"></div></div>
+                  <div id="trOcrProgTxt" style="font-size:0.76rem;color:var(--text-muted);margin-top:4px" hidden></div>
+                </div>
+                <div class="sum-ocr-actions">
+                  <select id="trOcrLang" class="ctrl-select" style="min-width:120px">
+                    <option value="eng">English</option>
+                    <option value="hin">Hindi (हिन्दी)</option>
+                    <option value="mar">Marathi (मराठी)</option>
+                    <option value="eng+hin" selected>English + Hindi</option>
+                    <option value="eng+mar">English + Marathi</option>
+                  </select>
+                  <button type="button" class="btn-choose" id="trOcrBtn" style="min-width:0;padding:8px 16px;font-size:0.86rem">🔍 Run Local OCR</button>
+                </div>
+              </div>`;
+            ocrWrap.querySelector("#trOcrBtn")?.addEventListener("click", async () => {
+              if (ocrBusy || !pdfBytes) return;
+              ocrBusy = true;
+              const btn = ocrWrap.querySelector("#trOcrBtn");
+              const pWrap = ocrWrap.querySelector("#trOcrProgWrap");
+              const pBar = ocrWrap.querySelector("#trOcrProgBar");
+              const pTxt = ocrWrap.querySelector("#trOcrProgTxt");
+              const lang = ocrWrap.querySelector("#trOcrLang")?.value || "eng+hin";
+              if (btn) { btn.disabled = true; btn.textContent = "Reading OCR..."; }
+              if (pWrap) pWrap.hidden = false;
+              if (pTxt) { pTxt.hidden = false; pTxt.textContent = "Loading local OCR engine (first run downloads language pack)..."; }
+              try {
+                await loadExternalScriptOnce("pdffox-tesseract-js", "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");
+                if (!window.Tesseract) throw new Error("OCR engine failed to load.");
+                const jDoc = await openPdfJs(pdfBytes);
+                const outPages = [];
+                for (let p = 1; p <= jDoc.numPages; p++) {
+                  if (pTxt) pTxt.textContent = `OCR reading Page ${p}/${jDoc.numPages}...`;
+                  const cv = document.createElement("canvas");
+                  await renderPdfPage(jDoc, p, 2.0, cv);
+                  const res = await window.Tesseract.recognize(cv, lang, {
+                    logger: (m) => {
+                      if (m.status === "recognizing text" && typeof m.progress === "number" && pBar && pTxt) {
+                        pBar.style.width = `${Math.round(((p - 1 + m.progress) / jDoc.numPages) * 100)}%`;
+                        pTxt.textContent = `OCR reading Page ${p}/${jDoc.numPages} — ${Math.round(m.progress * 100)}%`;
+                      }
+                    }
+                  });
+                  outPages.push(`--- Page ${p} ---\n${String(res?.data?.text || "").trim()}`);
+                }
+                extractedText = outPages.join("\n\n").trim();
+                el("trOrig").value = extractedText;
+                updateChunks();
+                if (pBar) pBar.style.width = "100%";
+                if (pTxt) pTxt.textContent = "OCR finished! Now click Open in Google Translate.";
+                setStatus(statusEl, `OCR extracted text from ${jDoc.numPages} page(s)! Ready to translate.`, "success");
+              } catch (err) {
+                setStatus(statusEl, err.message || "OCR failed.", "error");
+              } finally {
+                ocrBusy = false;
+                if (btn) { btn.disabled = false; btn.textContent = "🔍 Run Local OCR"; }
+              }
+            });
+          }
+          setStatus(statusEl, `Image-only PDF (${jsDoc.numPages} pages, 0 selectable text). Click 'Run Local OCR' above!`, "error");
+          return;
+        }
+
         extractedText = pagesText.join("\n\n").trim();
-        el("trOrig").value = extractedText || "No selectable text found (this PDF appears to be scanned).";
-        el("trOut").value = "";
+        el("trOrig").value = extractedText;
         updateChunks();
-        setStatus(statusEl, `Extracted text from ${jsDoc.numPages} page(s). Click 'Translate Right Here'!`, "success");
+        const warn = emptyPages.length ? ` (${emptyPages.length} page(s) appear to be images)` : "";
+        setStatus(statusEl, `Extracted ${realChars.toLocaleString()} chars from ${jsDoc.numPages} page(s)${warn}. Click Open in Google Translate!`, "success");
       } catch (err) { setStatus(statusEl, err.message, "error"); }
     });
 
-    el("trRunAi").addEventListener("click", async () => {
-      if (busy) return;
-      const srcTxt = el("trOrig").value.trim();
-      const apiKey = el("trKey").value.trim() || getKey();
-      if (!srcTxt) { setStatus(statusEl, "Upload a PDF or paste text to translate first.", "error"); return; }
-      if (!apiKey) { setStatus(statusEl, "Paste your free Google AI Studio Gemini key above for in-page translation, OR click Open in Google Translate below!", "error"); return; }
-      setKey(apiKey);
-      busy = true;
-      el("trRunAi").disabled = true;
-      el("trRunAi").textContent = "⏳ Translating...";
-      const langLabel = el("trLang").value;
-      const models = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"];
-      const sample = srcTxt.slice(0, 75000);
-      try {
-        setStatus(statusEl, `Translating into ${langLabel} right inside the page...`);
-        let ok = false, errMsg = "Translation failed.";
-        for (let i = 0; i < models.length; i++) {
-          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(models[i])}:generateContent`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: `Translate the following text accurately and naturally into ${langLabel}. Keep page markers like "--- Page 1 ---", paragraphs, numbers, names, and formatting intact. Return ONLY the translated text.\n\n${sample}` }] }],
-              generationConfig: { temperature: 0.2 }
-            })
-          });
-          let data = null;
-          try { data = await resp.json(); } catch (_) {}
-          if (resp.ok) {
-            const out = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("\n").trim();
-            if (out) {
-              translatedText = out;
-              el("trOut").value = out;
-              el("trOutStats").textContent = `${out.length.toLocaleString()} chars (${models[i]})`;
-              ok = true;
-              break;
-            }
-            errMsg = "Empty translation returned.";
-            break;
-          }
-          errMsg = data?.error?.message || `HTTP ${resp.status}`;
-          if (resp.status === 404 && i < models.length - 1) continue;
-          break;
-        }
-        setStatus(statusEl, ok ? `Translated into ${langLabel}! You can copy or download PDF below.` : `Error: ${errMsg}`, ok ? "success" : "error");
-      } catch (err) {
-        setStatus(statusEl, "Network error calling Gemini API.", "error");
-      } finally {
-        busy = false;
-        el("trRunAi").disabled = false;
-        el("trRunAi").textContent = "✨ Translate Right Here";
-      }
-    });
-
-    el("trCopy").addEventListener("click", () => {
-      const val = el("trOut").value || el("trOrig").value;
-      if (!val) return;
-      navigator.clipboard?.writeText(val);
-      window.showToast("Copied to clipboard!");
-    });
-    el("trGTrans").addEventListener("click", () => {
+    el("trGTransTop").addEventListener("click", () => {
       const txt = el("trOrig").value.trim();
       if (!txt) { setStatus(statusEl, "Upload a PDF or paste text first.", "error"); return; }
       const tl = el("trLang").selectedOptions[0]?.dataset.gt || "hi";
       window.open("https://translate.google.com/?sl=auto&tl=" + encodeURIComponent(tl) + "&text=" + encodeURIComponent(txt.slice(0, 1800)), "_blank", "noopener");
+      setStatus(statusEl, "Opened in Google Translate!", "success");
+    });
+
+    el("trCopy").addEventListener("click", () => {
+      const val = el("trOrig").value;
+      if (!val) return;
+      navigator.clipboard?.writeText(val);
+      window.showToast("Copied to clipboard!");
     });
     el("trTxt").addEventListener("click", () => {
-      const val = (el("trOut").value || el("trOrig").value).trim();
+      const val = el("trOrig").value.trim();
       if (!val) { setStatus(statusEl, "Nothing to download yet.", "error"); return; }
-      downloadBlob(new Blob([val], { type: "text/plain;charset=utf-8" }), `${baseName(file?.name || "translated")}-translated.txt`);
+      downloadBlob(new Blob([val], { type: "text/plain;charset=utf-8" }), `${baseName(file?.name || "extracted")}-text.txt`);
     });
     el("trPdf").addEventListener("click", async () => {
-      const val = (el("trOut").value || el("trOrig").value).trim();
-      if (!val) { setStatus(statusEl, "Translate or extract text first.", "error"); return; }
+      const val = el("trOrig").value.trim();
+      if (!val) { setStatus(statusEl, "Extract or paste text first.", "error"); return; }
       try {
-        // Unicode/Devanagari-safe Canvas -> A4 PDF so Hindi, Marathi, Urdu, Arabic render perfectly!
         const { PDFDocument } = ensurePdfLib();
         const doc = await PDFDocument.create();
         const cw = 1190, ch = 1684, pad = 72, lineH = 36;
@@ -9338,7 +9352,7 @@
         const pages = [cv];
         x.fillStyle = "#2563eb"; x.fillRect(0, 0, cw, 68);
         x.fillStyle = "#ffffff"; x.font = "bold 26px Inter, 'Noto Sans Devanagari', Arial, sans-serif";
-        x.fillText(`PDFFoxTools — Translated (${el("trLang").value})`, pad, 44);
+        x.fillText(`PDFFoxTools — Extracted PDF Text`, pad, 44);
         let y = 122;
         const font = "23px Inter, 'Noto Sans Devanagari', Arial, sans-serif";
         val.split("\n").forEach((raw) => {
@@ -9369,8 +9383,8 @@
           const pg = doc.addPage(PAGE_SIZES.A4);
           pg.drawImage(img, { x: 0, y: 0, width: PAGE_SIZES.A4[0], height: PAGE_SIZES.A4[1] });
         }
-        downloadBytes(await doc.save({ useObjectStreams: true }), `${baseName(file?.name || "document")}-translated.pdf`);
-        setStatus(statusEl, "Translated PDF ready — click Download below!", "success");
+        downloadBytes(await doc.save({ useObjectStreams: true }), `${baseName(file?.name || "document")}-text.pdf`);
+        setStatus(statusEl, "PDF ready — click Download below!", "success");
       } catch (err) { setStatus(statusEl, err.message, "error"); }
     });
   }

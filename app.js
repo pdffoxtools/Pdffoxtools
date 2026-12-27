@@ -5,14 +5,42 @@
   const LS_FAVS = "pdffox_favorites_v1";
   const LS_THEME = "pdffox_theme_v1";
   const LS_LANG = "pdffox_lang_v1";
+  const LS_LAST_USED = "pdffox_last_used_v1";
+  const LS_USE_COUNTS = "pdffox_use_counts_v1";
+  const LS_VIEW_MODE = "pdffox_view_mode_v1";
 
   const state = {
     lang: localStorage.getItem(LS_LANG) || "en",
     theme: localStorage.getItem(LS_THEME) || "light",
     favorites: loadFavorites(),
+    lastUsed: loadJson(LS_LAST_USED, []),
+    useCounts: loadJson(LS_USE_COUNTS, {}),
+    viewMode: localStorage.getItem(LS_VIEW_MODE) || "grid",
     searchQuery: "",
-    activeCategory: "all"
+    allSearchQuery: "",
+    activeCategory: "frequently-used"
   };
+
+  function loadJson(key, fallback) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) || "null");
+      if (saved && typeof saved === "object") return saved;
+    } catch (_) {}
+    return fallback;
+  }
+
+  function recordToolVisit(toolId) {
+    if (!toolId) return;
+    const prev = Array.isArray(state.lastUsed) ? state.lastUsed : [];
+    state.lastUsed = [toolId, ...prev.filter((id) => id !== toolId)].slice(0, 12);
+    const counts = (state.useCounts && typeof state.useCounts === "object") ? { ...state.useCounts } : {};
+    counts[toolId] = (Number(counts[toolId]) || 0) + 1;
+    state.useCounts = counts;
+    try {
+      localStorage.setItem(LS_LAST_USED, JSON.stringify(state.lastUsed));
+      localStorage.setItem(LS_USE_COUNTS, JSON.stringify(state.useCounts));
+    } catch (_) {}
+  }
 
   function loadFavorites() {
     try {
@@ -649,31 +677,86 @@
     const navAll = document.getElementById("navAllTools");
     if (navAll) navAll.classList.add("active");
 
-    const cats = window.PDFFOX_CATEGORIES;
+    const findByIds = (ids) => ids.map((id) => window.PDFFOX_TOOLS.find((x) => x.id === id)).filter(Boolean);
+    const defaultFrequent = [
+      "merge-pdf", "split-pdf", "compress-pdf", "edit-pdf", "sign-pdf",
+      "create-pdf", "images-to-pdf", "pdf-to-jpg", "passport-photo-maker"
+    ];
+    const lastUsedTools = findByIds(
+      (Array.isArray(state.lastUsed) && state.lastUsed.length)
+        ? state.lastUsed
+        : ["split-pdf", "pdf-to-jpg", "rearrange-pdf-pages", "compress-pdf"]
+    ).slice(0, 7);
+
+    const countedIds = Object.entries(state.useCounts || {})
+      .sort((a, b) => (b[1] || 0) - (a[1] || 0))
+      .map(([id]) => id);
+    const freqIds = Array.from(new Set([...countedIds, ...defaultFrequent])).slice(0, 9);
+    const freqTools = findByIds(freqIds);
+
+    const createIds = ["create-pdf", "photo-collage", "create-card", "notebook-paper-pdf", "qr-code-pdf", "txt-to-pdf", "markdown-to-pdf", "html-to-pdf", "csv-to-pdf", "json-to-pdf"];
+    const invoiceIds = ["create-invoice", "create-e-invoice", "xml-to-pdf", "validate-e-invoice"];
+    const viewCheckIds = ["pdf-info", "compare-pdfs", "view-pdf", "search-pdf"];
+
+    const sections = [
+      { id: "last-used", label: "Last used", items: lastUsedTools },
+      { id: "frequently-used", label: "Frequently used", items: freqTools },
+      { id: "create", label: "Create", items: findByIds(createIds) },
+      { id: "invoices", label: "Invoices", items: findByIds(invoiceIds) },
+      { id: "edit-annotate", label: catLabel("edit-annotate"), items: window.PDFFOX_TOOLS.filter((x) => x.category === "edit-annotate") },
+      { id: "organize", label: catLabel("organize"), items: window.PDFFOX_TOOLS.filter((x) => x.category === "organize") },
+      { id: "optimize-compress", label: "Optimize & repair", items: window.PDFFOX_TOOLS.filter((x) => x.category === "optimize-compress") },
+      { id: "security", label: "Security & privacy", items: window.PDFFOX_TOOLS.filter((x) => x.category === "security") },
+      { id: "view-check", label: "View & check", items: findByIds(viewCheckIds) },
+      { id: "convert-to-pdf", label: catLabel("convert-to-pdf"), items: window.PDFFOX_TOOLS.filter((x) => x.category === "convert-to-pdf") },
+      { id: "convert-from-pdf", label: catLabel("convert-from-pdf"), items: window.PDFFOX_TOOLS.filter((x) => x.category === "convert-from-pdf") },
+      { id: "images", label: "Convert images", items: window.PDFFOX_TOOLS.filter((x) => x.category === "images") },
+      { id: "passport-studio", label: catLabel("passport-studio"), items: window.PDFFOX_TOOLS.filter((x) => x.category === "passport-studio") }
+    ].filter((s) => s.items.length > 0);
+
+    const viewCls = state.viewMode === "list" ? "tools-grid view-list" : state.viewMode === "compact" ? "tools-grid view-compact" : "tools-grid";
+
     app.innerHTML = `
       <a href="#/" class="back-link">${escapeHtml(t("backToHome"))}</a>
       <h1 class="page-title-center">${escapeHtml(t("allTools"))}</h1>
+      <p class="all-tools-subtitle">All PDFFoxTools at a glance, sorted by category &mdash; find the right one using search, quick pills, or your favorites.</p>
+
+      <div class="search-box all-tools-search">
+        <input type="text" id="allToolsSearch" placeholder="${escapeHtml(t("searchPlaceholder"))}" value="${escapeHtml(state.allSearchQuery || "")}" autocomplete="off" />
+        <button type="button" id="allSearchClear" class="search-clear ${state.allSearchQuery ? "visible" : ""}" aria-label="Clear search">&times;</button>
+      </div>
+
       <div class="category-pills" id="categoryPills">
-        ${cats.map((c) => `
-          <button type="button" class="cat-pill ${state.activeCategory === c.id ? "active" : ""}" data-cat="${escapeHtml(c.id)}">
-            ${escapeHtml(catLabel(c.id))}
+        ${sections.map((s) => `
+          <button type="button" class="cat-pill ${state.activeCategory === s.id ? "active" : ""}" data-cat="${escapeHtml(s.id)}">
+            ${escapeHtml(s.label)}
           </button>
         `).join("")}
       </div>
+
+      <div class="view-switcher" role="group" aria-label="Layout view">
+        <button type="button" class="view-sw-btn ${state.viewMode === "grid" ? "active" : ""}" data-view="grid" title="Grid view" aria-label="Grid view">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+        </button>
+        <button type="button" class="view-sw-btn ${state.viewMode === "compact" ? "active" : ""}" data-view="compact" title="Compact grid" aria-label="Compact grid">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="4" height="4"/><rect x="10" y="3" width="4" height="4"/><rect x="17" y="3" width="4" height="4"/><rect x="3" y="10" width="4" height="4"/><rect x="10" y="10" width="4" height="4"/><rect x="17" y="10" width="4" height="4"/><rect x="3" y="17" width="4" height="4"/><rect x="10" y="17" width="4" height="4"/><rect x="17" y="17" width="4" height="4"/></svg>
+        </button>
+        <button type="button" class="view-sw-btn ${state.viewMode === "list" ? "active" : ""}" data-view="list" title="List view" aria-label="List view">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>
+        </button>
+      </div>
+
       ${renderFavoritesBlock()}
+
       <div id="allCategoriesContainer">
-        ${cats.map((c) => {
-          const items = window.PDFFOX_TOOLS.filter((x) => x.category === c.id);
-          if (!items.length) return "";
-          return `
-            <section class="section-block" id="cat-${escapeHtml(c.id)}">
-              <h2 class="section-heading-center">${escapeHtml(catLabel(c.id))}</h2>
-              <div class="tools-grid">
-                ${items.map(renderToolCard).join("")}
-              </div>
-            </section>
-          `;
-        }).join("")}
+        ${sections.map((s) => `
+          <section class="section-block" id="cat-${escapeHtml(s.id)}">
+            <h2 class="section-heading-center">${escapeHtml(s.label)}</h2>
+            <div class="${viewCls}">
+              ${s.items.map(renderToolCard).join("")}
+            </div>
+          </section>
+        `).join("")}
       </div>
       ${renderTipBar()}
     `;
@@ -683,11 +766,56 @@
     bindTipBar(app);
     if (window.PDFFOX_ADS) window.PDFFOX_ADS.init(app);
 
+    const applySearchFilter = (raw) => {
+      const q = (raw || "").trim().toLowerCase();
+      state.allSearchQuery = raw;
+      const clr = document.getElementById("allSearchClear");
+      if (clr) clr.classList.toggle("visible", !!raw);
+      const container = document.getElementById("allCategoriesContainer");
+      if (!container) return;
+      if (!q) {
+        container.innerHTML = sections.map((s) => `
+          <section class="section-block" id="cat-${escapeHtml(s.id)}">
+            <h2 class="section-heading-center">${escapeHtml(s.label)}</h2>
+            <div class="${state.viewMode === "list" ? "tools-grid view-list" : state.viewMode === "compact" ? "tools-grid view-compact" : "tools-grid"}">
+              ${s.items.map(renderToolCard).join("")}
+            </div>
+          </section>
+        `).join("");
+      } else {
+        const matched = getFilteredTools(q);
+        container.innerHTML = matched.length
+          ? `<section class="section-block"><h2 class="section-heading-center">Search Results (${matched.length})</h2><div class="${state.viewMode === "list" ? "tools-grid view-list" : state.viewMode === "compact" ? "tools-grid view-compact" : "tools-grid"}">${matched.map(renderToolCard).join("")}</div></section>`
+          : `<div class="empty-state">${escapeHtml(t("noResults"))}</div>`;
+      }
+      bindCardEvents(container);
+    };
+
+    const sInput = document.getElementById("allToolsSearch");
+    const sClear = document.getElementById("allSearchClear");
+    if (sInput) sInput.addEventListener("input", () => applySearchFilter(sInput.value));
+    if (sClear) sClear.addEventListener("click", () => { if (sInput) sInput.value = ""; applySearchFilter(""); sInput?.focus(); });
+    if (state.allSearchQuery) applySearchFilter(state.allSearchQuery);
+
+    app.querySelectorAll(".view-sw-btn").forEach((vb) => {
+      vb.addEventListener("click", () => {
+        state.viewMode = vb.dataset.view;
+        try { localStorage.setItem(LS_VIEW_MODE, state.viewMode); } catch (_) {}
+        app.querySelectorAll(".view-sw-btn").forEach((b) => b.classList.toggle("active", b === vb));
+        const nextCls = state.viewMode === "list" ? "tools-grid view-list" : state.viewMode === "compact" ? "tools-grid view-compact" : "tools-grid";
+        app.querySelectorAll("#allCategoriesContainer .tools-grid").forEach((g) => { g.className = nextCls; });
+      });
+    });
+
     app.querySelectorAll(".cat-pill").forEach((pill) => {
       pill.addEventListener("click", () => {
         const cid = pill.dataset.cat;
         state.activeCategory = cid;
         app.querySelectorAll(".cat-pill").forEach((p) => p.classList.toggle("active", p.dataset.cat === cid));
+        if (state.allSearchQuery) {
+          if (sInput) sInput.value = "";
+          applySearchFilter("");
+        }
         const target = document.getElementById("cat-" + cid);
         if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
       });
@@ -695,6 +823,7 @@
   }
 
   function renderToolPage(app, tool) {
+    recordToolVisit(tool.id);
     const dispName = toolDisplayName(tool);
     setPageMeta(
       `${tool.name} Online Free — 100% Private | PDFFoxTools`,
