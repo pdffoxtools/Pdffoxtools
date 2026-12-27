@@ -8778,6 +8778,603 @@
   /* =====================================================================
      18. PASSPORT PHOTO MAKER & EXAM SIGNATURE RESIZER
      ===================================================================== */
+  /* =====================================================================
+     17b. SUPER-CLEAR EXAM SIGNATURE RESIZER (Upload or Draw + Auto-Crop + Pass Check)
+     ===================================================================== */
+  function mountExamSignature(tool, ctx) {
+    let file = null, img = null, estBytes = 0;
+    let sourceMode = "upload"; // upload | draw
+    let drawing = false;
+    let inkCol = "#0f172a";
+
+    ctx.body.innerHTML = `
+      <div class="sig-steps-bar">
+        <div class="sig-step-pill"><span class="sig-step-num">1</span><span><strong>Upload Photo</strong> of signature on white paper (or draw below)</span></div>
+        <div class="sig-step-pill"><span class="sig-step-num">2</span><span><strong>Select Exam Preset</strong> (SSC, UPSC, IBPS, NEET, Railway, PAN)</span></div>
+        <div class="sig-step-pill"><span class="sig-step-num">3</span><span>Check <strong>Green PASS ✓</strong> &amp; click <strong>Create Signature</strong></span></div>
+      </div>
+
+      <div class="crop-toolbar">
+        <div class="crop-mode-group">
+          <button type="button" class="crop-mode-btn active" data-sg-src="upload">📷 Upload Signature Photo</button>
+          <button type="button" class="crop-mode-btn" data-sg-src="draw">✍️ Draw Signature Here</button>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="crop-chip highlight" id="sgAutoCrop">✨ Auto-Crop White Border</button>
+          <button type="button" class="crop-chip" id="sgReset">↺ Reset</button>
+        </div>
+      </div>
+
+      <div id="sgDrawWrap" hidden style="margin-bottom:12px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-soft)">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+          <strong style="font-size:0.86rem">Draw your signature cleanly inside the white box:</strong>
+          <div style="display:flex;gap:6px;align-items:center">
+            <button type="button" class="tool-btn" data-sg-ink="#0f172a">Black Pen</button>
+            <button type="button" class="tool-btn" data-sg-ink="#1d4ed8">Blue Pen</button>
+            <button type="button" class="tool-btn" id="sgDrawClear">Clear Pad</button>
+            <button type="button" class="btn-primary-green" id="sgUseDrawn" style="padding:6px 14px;font-size:0.82rem">Use This Signature ✓</button>
+          </div>
+        </div>
+        <canvas id="sgPad" width="600" height="190" style="width:100%;max-width:600px;height:180px;background:#ffffff;border:2px dashed #93c5fd;border-radius:8px;touch-action:none;cursor:crosshair;display:block;margin:0 auto"></canvas>
+      </div>
+
+      <div class="crop-workspace">
+        <div class="crop-stage-card">
+          <div class="crop-stage-head">
+            <span>Live Exam Output Preview (Exact Cropped &amp; Cleaned Result)</span>
+            <strong id="sgDimsTop">140 × 60 px</strong>
+          </div>
+          <div class="crop-canvas-wrap" style="flex-direction:column;gap:10px">
+            <div class="live-preview-placeholder" id="sgPlaceholder">Upload a photo of your signature above OR click <strong>✍️ Draw Signature Here</strong> to begin!</div>
+            <canvas id="sgOutCv" style="display:none;max-width:100%;border:2px solid #2563eb;background:#ffffff;border-radius:6px;box-shadow:0 6px 20px rgba(15,23,42,0.14);image-rendering:auto"></canvas>
+            <div class="sig-compliance-row" id="sgCompliance" style="display:none"></div>
+          </div>
+          <p class="studio-subtitle" style="margin-top:8px;font-size:0.78rem">Tip: Take the signature photo in bright daylight on plain white paper using a black or dark blue ball pen.</p>
+        </div>
+
+        <aside class="crop-side-panel">
+          <div class="field-group" style="margin:0">
+            <label>Select Exam / Form Preset</label>
+            <select id="sgPreset" class="ctrl-select">
+              <option value="140,60,10,20" selected>SSC (CGL / CHSL / GD) — 140×60 px (10–20 KB)</option>
+              <option value="300,80,20,300">UPSC (IAS / NDA / CDS) — 300×80 px (20–300 KB)</option>
+              <option value="140,60,10,20">IBPS / SBI Bank — 140×60 px (10–20 KB)</option>
+              <option value="200,80,4,30">NEET / JEE (NTA) — 200×80 px (4–30 KB)</option>
+              <option value="140,60,10,20">Railway (RRB) — 140×60 px (10–20 KB)</option>
+              <option value="213,62,10,50">PAN Card (NSDL / UTI) — 213×62 px (10–50 KB)</option>
+              <option value="200,70,10,50">Passport / Visa — 200×70 px (10–50 KB)</option>
+              <option value="custom">Custom Width, Height &amp; Max KB</option>
+            </select>
+          </div>
+          <div id="sgCustomRow" class="crop-margins-grid" hidden>
+            <div class="crop-margin-item"><label>Width (px)</label><input id="sgW" type="number" min="50" max="1200" value="140" /></div>
+            <div class="crop-margin-item"><label>Height (px)</label><input id="sgH" type="number" min="25" max="600" value="60" /></div>
+            <div class="crop-margin-item"><label>Min KB</label><input id="sgMinKb" type="number" min="1" max="500" value="10" /></div>
+            <div class="crop-margin-item"><label>Max KB</label><input id="sgMaxKb" type="number" min="5" max="2000" value="20" /></div>
+          </div>
+          <div class="field-group" style="margin:0">
+            <label>Paper &amp; Ink Cleanup</label>
+            <select id="sgClean" class="ctrl-select">
+              <option value="clean" selected>Clean White Paper &amp; Sharp Ink (Best)</option>
+              <option value="bw">Pure Black &amp; White (Scanned Look)</option>
+              <option value="blue">Deep Blue Pen Ink</option>
+              <option value="orig">Keep Original Photo Colors</option>
+            </select>
+          </div>
+          <div class="crop-margin-item"><label><span>Zoom</span><strong id="sgZoomV">100%</strong></label><input id="sgZoom" type="range" min="0.6" max="3" step="0.05" value="1" /></div>
+          <div class="crop-margin-item"><label><span>Rotate</span><strong id="sgRotV">0°</strong></label><input id="sgRot" type="range" min="-180" max="180" step="1" value="0" /></div>
+          <div class="crop-margins-grid">
+            <div class="crop-margin-item"><label><span>Left / Right</span></label><input id="sgOffX" type="range" min="-80" max="80" value="0" /></div>
+            <div class="crop-margin-item"><label><span>Up / Down</span></label><input id="sgOffY" type="range" min="-60" max="60" value="0" /></div>
+          </div>
+          <div class="crop-margin-item"><label><span>Ink Darkness (Contrast)</span><strong id="sgCtV">145%</strong></label><input id="sgCt" type="range" min="80" max="260" step="5" value="145" /></div>
+          <div class="crop-margin-item"><label><span>Paper Brightness</span><strong id="sgBrV">112%</strong></label><input id="sgBr" type="range" min="80" max="160" step="2" value="112" /></div>
+          <div class="field-group" style="margin:0">
+            <label>Output Format</label>
+            <select id="sgFmt" class="ctrl-select">
+              <option value="image/jpeg" selected>JPG (Required by almost all exams)</option>
+              <option value="image/png">PNG (Lossless)</option>
+            </select>
+          </div>
+        </aside>
+      </div>
+
+      <div class="studio-footer">
+        <div class="studio-status" id="sgStatus">Step 1: Upload your signature photo above or draw it directly.</div>
+        <button type="button" class="btn-primary-green" id="sgSaveBtn">⚙️ Create Signature File</button>
+      </div>
+    `;
+
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const outCv = el("sgOutCv");
+    const statusEl = el("sgStatus");
+    const pad = el("sgPad");
+    const pctx = pad.getContext("2d");
+    let cropRect = null; // optional auto-crop box in image px { x, y, w, h }
+
+    function clearPad() {
+      pctx.fillStyle = "#ffffff";
+      pctx.fillRect(0, 0, pad.width, pad.height);
+    }
+    clearPad();
+
+    function padPt(e) {
+      const r = pad.getBoundingClientRect();
+      return { x: (e.clientX - r.left) * (pad.width / r.width), y: (e.clientY - r.top) * (pad.height / r.height) };
+    }
+    pad.addEventListener("pointerdown", (e) => {
+      drawing = true;
+      pad.setPointerCapture(e.pointerId);
+      const p = padPt(e);
+      pctx.strokeStyle = inkCol;
+      pctx.lineWidth = 4;
+      pctx.lineCap = "round";
+      pctx.lineJoin = "round";
+      pctx.beginPath();
+      pctx.moveTo(p.x, p.y);
+    });
+    pad.addEventListener("pointermove", (e) => {
+      if (!drawing) return;
+      const p = padPt(e);
+      pctx.lineTo(p.x, p.y);
+      pctx.stroke();
+    });
+    pad.addEventListener("pointerup", () => { drawing = false; });
+    pad.addEventListener("pointercancel", () => { drawing = false; });
+    ctx.body.querySelectorAll("[data-sg-ink]").forEach((b) => {
+      b.addEventListener("click", () => { inkCol = b.dataset.sgInk; window.showToast("Pen color updated"); });
+    });
+    el("sgDrawClear").addEventListener("click", clearPad);
+    el("sgUseDrawn").addEventListener("click", async () => {
+      const url = pad.toDataURL("image/png");
+      img = await loadImage(url);
+      file = { name: "drawn-signature.png" };
+      cropRect = null;
+      autoCropSignature(true);
+      setStatus(statusEl, "Drawn signature ready! Adjust exam preset & click Create Signature File.", "success");
+    });
+
+    ctx.body.querySelectorAll("[data-sg-src]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sourceMode = btn.dataset.sgSrc;
+        ctx.body.querySelectorAll("[data-sg-src]").forEach((b) => b.classList.toggle("active", b === btn));
+        el("sgDrawWrap").hidden = sourceMode !== "draw";
+      });
+    });
+
+    function getSpec() {
+      const p = el("sgPreset").value;
+      if (p === "custom") {
+        return {
+          w: Math.max(50, Number(el("sgW").value) || 140),
+          h: Math.max(25, Number(el("sgH").value) || 60),
+          minKb: Math.max(1, Number(el("sgMinKb").value) || 4),
+          maxKb: Math.max(5, Number(el("sgMaxKb").value) || 20)
+        };
+      }
+      const [w, h, minKb, maxKb] = p.split(",").map(Number);
+      return { w, h, minKb, maxKb };
+    }
+
+    function autoCropSignature(silent) {
+      if (!img) { if (!silent) setStatus(statusEl, "Upload or draw a signature first.", "error"); return; }
+      const tmp = document.createElement("canvas");
+      const sw = Math.min(800, img.naturalWidth);
+      const scale = sw / img.naturalWidth;
+      tmp.width = sw; tmp.height = Math.round(img.naturalHeight * scale);
+      const tc = tmp.getContext("2d");
+      tc.fillStyle = "#ffffff";
+      tc.fillRect(0, 0, tmp.width, tmp.height);
+      tc.drawImage(img, 0, 0, tmp.width, tmp.height);
+      const data = tc.getImageData(0, 0, tmp.width, tmp.height).data;
+      let minX = tmp.width, minY = tmp.height, maxX = 0, maxY = 0, found = false;
+      for (let y = 0; y < tmp.height; y++) {
+        for (let x = 0; x < tmp.width; x++) {
+          const i = (y * tmp.width + x) * 4;
+          const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+          if (lum < 200) {
+            found = true;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (!found) { cropRect = null; if (!silent) setStatus(statusEl, "No dark ink detected to auto-crop.", "error"); render(); return; }
+      const padX = Math.max(8, (maxX - minX) * 0.08);
+      const padY = Math.max(6, (maxY - minY) * 0.14);
+      const rx = Math.max(0, (minX - padX) / scale);
+      const ry = Math.max(0, (minY - padY) / scale);
+      const rw = Math.min(img.naturalWidth - rx, (maxX - minX + padX * 2) / scale);
+      const rh = Math.min(img.naturalHeight - ry, (maxY - minY + padY * 2) / scale);
+      cropRect = { x: rx, y: ry, w: Math.max(20, rw), h: Math.max(15, rh) };
+      render();
+      if (!silent) setStatus(statusEl, "Auto-cropped blank paper around your signature!", "success");
+    }
+
+    async function encodeWithTarget(spec, mime) {
+      if (mime === "image/png") {
+        return await new Promise((r) => outCv.toBlob(r, "image/png"));
+      }
+      const maxBytes = spec.maxKb * 1024;
+      let blob = await new Promise((r) => outCv.toBlob(r, "image/jpeg", 0.94));
+      for (let q = 0.9; q >= 0.15 && blob.size > maxBytes; q -= 0.06) {
+        blob = await new Promise((r) => outCv.toBlob(r, "image/jpeg", q));
+      }
+      return blob;
+    }
+
+    let checkTimer = null;
+    function render() {
+      const spec = getSpec();
+      el("sgCustomRow").hidden = el("sgPreset").value !== "custom";
+      el("sgDimsTop").textContent = `${spec.w} × ${spec.h} px (${spec.minKb}–${spec.maxKb} KB)`;
+      el("sgZoomV").textContent = Math.round(Number(el("sgZoom").value) * 100) + "%";
+      el("sgRotV").textContent = el("sgRot").value + "°";
+      el("sgCtV").textContent = el("sgCt").value + "%";
+      el("sgBrV").textContent = el("sgBr").value + "%";
+      if (!img) return;
+
+      outCv.width = spec.w;
+      outCv.height = spec.h;
+      const cc = outCv.getContext("2d");
+      cc.fillStyle = "#ffffff";
+      cc.fillRect(0, 0, spec.w, spec.h);
+
+      const srcX = cropRect ? cropRect.x : 0;
+      const srcY = cropRect ? cropRect.y : 0;
+      const srcW = cropRect ? cropRect.w : img.naturalWidth;
+      const srcH = cropRect ? cropRect.h : img.naturalHeight;
+
+      const zoom = Number(el("sgZoom").value) || 1;
+      const rot = (Number(el("sgRot").value) || 0) * Math.PI / 180;
+      const offX = (Number(el("sgOffX").value) || 0) * (spec.w / 100);
+      const offY = (Number(el("sgOffY").value) || 0) * (spec.h / 100);
+      const clean = el("sgClean").value;
+      const ct = Number(el("sgCt").value) || 145;
+      const br = Number(el("sgBr").value) || 112;
+
+      cc.save();
+      cc.translate(spec.w / 2 + offX, spec.h / 2 + offY);
+      cc.rotate(rot);
+      const sc = Math.min((spec.w * 0.92) / srcW, (spec.h * 0.88) / srcH) * zoom;
+      const dw = srcW * sc, dh = srcH * sc;
+      cc.filter = clean === "orig" ? "none" : `contrast(${ct}%) brightness(${br}%)`;
+      cc.drawImage(img, srcX, srcY, srcW, srcH, -dw / 2, -dh / 2, dw, dh);
+      cc.restore();
+
+      if (clean === "bw" || clean === "blue") {
+        const idata = cc.getImageData(0, 0, spec.w, spec.h);
+        const d = idata.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          if (clean === "bw") {
+            const v = lum < 175 ? 0 : 255;
+            d[i] = d[i + 1] = d[i + 2] = v;
+          } else {
+            // Deep blue pen look on crisp white paper
+            if (lum < 190) {
+              const t = lum / 190;
+              d[i] = Math.round(18 + 200 * t * 0.25);
+              d[i + 1] = Math.round(52 + 190 * t * 0.35);
+              d[i + 2] = Math.round(170 + 75 * t);
+            } else {
+              d[i] = d[i + 1] = d[i + 2] = 255;
+            }
+          }
+        }
+        cc.putImageData(idata, 0, 0);
+      }
+
+      // Display scaled up nicely on screen so user can inspect sharp details clearly!
+      const displayScale = Math.min(3.2, Math.max(1.6, 380 / spec.w));
+      outCv.style.width = `${Math.round(spec.w * displayScale)}px`;
+      outCv.style.height = "auto";
+      outCv.style.display = "block";
+      el("sgPlaceholder").style.display = "none";
+
+      clearTimeout(checkTimer);
+      checkTimer = setTimeout(async () => {
+        const blob = await encodeWithTarget(spec, el("sgFmt").value);
+        estBytes = blob.size;
+        const kb = estBytes / 1024;
+        const ok = kb >= spec.minKb && kb <= spec.maxKb;
+        const msg = kb < spec.minKb
+          ? `⚠ File: ${kb.toFixed(1)} KB (Min ${spec.minKb} KB — try PNG)`
+          : kb > spec.maxKb
+          ? `⚠ File: ${kb.toFixed(1)} KB (Over Max ${spec.maxKb} KB)`
+          : `✓ File: ${kb.toFixed(1)} KB (Target ${spec.minKb}–${spec.maxKb} KB)`;
+        const comp = el("sgCompliance");
+        comp.style.display = "flex";
+        comp.innerHTML =
+          `<span class="sig-badge-ok">✓ Size: ${spec.w} × ${spec.h} px</span>` +
+          `<span class="${ok ? "sig-badge-ok" : "sig-badge-warn"}">${msg}</span>`;
+      }, 120);
+    }
+
+    el("sgAutoCrop").addEventListener("click", () => autoCropSignature(false));
+    el("sgReset").addEventListener("click", () => {
+      cropRect = null; el("sgZoom").value = 1; el("sgRot").value = 0; el("sgOffX").value = 0; el("sgOffY").value = 0; el("sgCt").value = 145; el("sgBr").value = 112;
+      render();
+    });
+    ["sgPreset", "sgW", "sgH", "sgMinKb", "sgMaxKb", "sgClean", "sgZoom", "sgRot", "sgOffX", "sgOffY", "sgCt", "sgBr", "sgFmt"].forEach((id) => {
+      el(id).addEventListener("input", render);
+      el(id).addEventListener("change", render);
+    });
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount"); if (rm) rm.innerHTML = "";
+      if (!files.length) return;
+      file = files[0];
+      img = await loadImage(file);
+      cropRect = null;
+      autoCropSignature(true);
+      setStatus(statusEl, "Signature loaded & auto-cropped! Check the green PASS badge, then click Create.", "success");
+    });
+
+    el("sgSaveBtn").addEventListener("click", async () => {
+      if (!img) { setStatus(statusEl, "Upload a signature photo or draw one first!", "error"); return; }
+      const spec = getSpec();
+      const mime = el("sgFmt").value;
+      const ext = mime === "image/png" ? "png" : "jpg";
+      const blob = await encodeWithTarget(spec, mime);
+      downloadBlob(blob, `${baseName(file?.name || "signature")}-${spec.w}x${spec.h}.${ext}`);
+      setStatus(statusEl, `Ready! ${spec.w}×${spec.h} px (${fmtSize(blob.size)}) — click Download below!`, "success");
+    });
+  }
+
+  /* =====================================================================
+     15c. IN-PAGE TRANSLATE PDF STUDIO (Side-by-Side Live Gemini AI + Chunked Fallback)
+     ===================================================================== */
+  function mountTranslatePdf(tool, ctx) {
+    const LS_GEMINI_KEY = "pdffox_gemini_key_v1";
+    let file = null, extractedText = "", translatedText = "", pagesText = [], busy = false;
+    const getKey = () => { try { return (localStorage.getItem(LS_GEMINI_KEY) || "").trim(); } catch (_) { return ""; } };
+    const setKey = (v) => { try { if (v) localStorage.setItem(LS_GEMINI_KEY, v.trim()); else localStorage.removeItem(LS_GEMINI_KEY); } catch (_) {} };
+
+    ctx.body.innerHTML = `
+      <div class="sum-ai-box" style="margin-bottom:10px">
+        <div class="sum-ai-note" style="margin-bottom:8px">
+          <strong>Translate Directly Inside This Page!</strong>
+          Paste your free <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio Gemini key</a> once (shared automatically with PDF Summarizer, saved only in your browser) to see the live translation side-by-side &amp; download a Translated PDF. <em>Or leave blank and use the free chunked Google Translate buttons below.</em>
+        </div>
+        <div class="sum-ai-key-row" style="margin-bottom:8px">
+          <input type="password" id="trKey" class="ctrl-input" placeholder="Gemini API Key (AIza...) — optional for in-page translation" value="${esc(getKey())}" autocomplete="off" />
+          <button type="button" class="btn-secondary" id="trToggleKey" style="padding:6px 11px;font-size:0.8rem">Show</button>
+          <button type="button" class="btn-secondary" id="trClearKey" style="padding:6px 11px;font-size:0.8rem">Clear</button>
+        </div>
+        <div class="form-grid" style="margin-bottom:0">
+          <div class="field-group" style="margin:0">
+            <label>Translate Into Language</label>
+            <select id="trLang" class="ctrl-select">
+              <option value="Hindi (हिन्दी)" data-gt="hi" selected>Hindi (हिन्दी)</option>
+              <option value="Marathi (मराठी)" data-gt="mr">Marathi (मराठी)</option>
+              <option value="English" data-gt="en">English</option>
+              <option value="Hinglish (Hindi in English letters)" data-gt="hi">Hinglish</option>
+              <option value="Gujarati (ગુજરાતી)" data-gt="gu">Gujarati (ગુજરાતી)</option>
+              <option value="Bengali (বাংলা)" data-gt="bn">Bengali (বাংলা)</option>
+              <option value="Tamil (தமிழ்)" data-gt="ta">Tamil (தமிழ்)</option>
+              <option value="Telugu (తెలుగు)" data-gt="te">Telugu (తెలుగు)</option>
+              <option value="Punjabi (ਪੰਜਾਬੀ)" data-gt="pa">Punjabi (ਪੰਜਾਬੀ)</option>
+              <option value="Urdu (اردو)" data-gt="ur">Urdu (اردو)</option>
+              <option value="Spanish (Español)" data-gt="es">Spanish (Español)</option>
+              <option value="French (Français)" data-gt="fr">French (Français)</option>
+              <option value="German (Deutsch)" data-gt="de">German (Deutsch)</option>
+              <option value="Arabic (العربية)" data-gt="ar">Arabic (العربية)</option>
+              <option value="Russian" data-gt="ru">Russian</option>
+              <option value="Japanese" data-gt="ja">Japanese</option>
+              <option value="Chinese (Simplified)" data-gt="zh-CN">Chinese (Simplified)</option>
+            </select>
+          </div>
+          <div class="field-group" style="margin:0;justify-content:flex-end">
+            <button type="button" class="btn-primary-green" id="trRunAi" style="width:100%">✨ Translate Right Here</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="tr-split-grid">
+        <div class="tr-pane">
+          <label><span>Original PDF Text</span><span id="trOrigStats" style="color:var(--text-muted);font-weight:600">0 chars</span></label>
+          <textarea id="trOrig" class="ctrl-textarea" rows="12" placeholder="Upload a PDF above — or paste any text directly here to translate!"></textarea>
+        </div>
+        <div class="tr-pane">
+          <label><span>Translated Output</span><span id="trOutStats" style="color:var(--badge-green);font-weight:600">Live result appears here</span></label>
+          <textarea id="trOut" class="ctrl-textarea" rows="12" placeholder="Click '✨ Translate Right Here' to see the full translation directly inside this box…"></textarea>
+        </div>
+      </div>
+
+      <div class="tr-chunk-row" id="trChunks"></div>
+
+      <div class="studio-footer">
+        <div class="studio-status" id="trStatus">Upload a PDF or paste text above.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn-secondary" id="trCopy">Copy Translation</button>
+          <button type="button" class="btn-secondary" id="trGTrans">🌐 Open in Google Translate</button>
+          <button type="button" class="btn-secondary" id="trTxt">⚙️ Create TXT</button>
+          <button type="button" class="btn-primary-green" id="trPdf">⚙️ Create Translated PDF</button>
+        </div>
+      </div>
+    `;
+
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("trStatus");
+
+    function updateChunks() {
+      const txt = el("trOrig").value.trim();
+      el("trOrigStats").textContent = `${txt.length.toLocaleString()} chars`;
+      const box = el("trChunks");
+      if (!txt || txt.length <= 1800) { box.innerHTML = ""; return; }
+      const chunks = [];
+      for (let i = 0; i < txt.length && chunks.length < 10; i += 1800) chunks.push(txt.slice(i, i + 1800));
+      box.innerHTML = `<span class="ctrl-label" style="margin:0;align-self:center">Google Translate Parts:</span>` +
+        chunks.map((_, i) => `<button type="button" class="crop-chip" data-tr-part="${i}">Open Part ${i + 1}</button>`).join("");
+      box.querySelectorAll("[data-tr-part]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const i = Number(b.dataset.trPart);
+          const tl = el("trLang").selectedOptions[0]?.dataset.gt || "hi";
+          window.open("https://translate.google.com/?sl=auto&tl=" + encodeURIComponent(tl) + "&text=" + encodeURIComponent(chunks[i]), "_blank", "noopener");
+        });
+      });
+    }
+
+    el("trKey").addEventListener("input", () => setKey(el("trKey").value));
+    el("trToggleKey").addEventListener("click", () => {
+      const k = el("trKey");
+      k.type = k.type === "password" ? "text" : "password";
+      el("trToggleKey").textContent = k.type === "password" ? "Show" : "Hide";
+    });
+    el("trClearKey").addEventListener("click", () => { setKey(""); el("trKey").value = ""; window.showToast("Key cleared."); });
+    el("trOrig").addEventListener("input", updateChunks);
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount"); if (rm) rm.innerHTML = "";
+      if (!files.length) return;
+      file = files[0];
+      try {
+        setStatus(statusEl, "Extracting PDF text locally...");
+        const jsDoc = await openPdfJs(await readBytes(file));
+        pagesText = [];
+        for (let i = 1; i <= jsDoc.numPages; i++) {
+          const pg = await jsDoc.getPage(i);
+          const tc = await pg.getTextContent();
+          const txt = (tc.items || []).map((it) => it.str || "").join(" ").replace(/\s+/g, " ").trim();
+          pagesText.push(`--- Page ${i} ---\n${txt}`);
+        }
+        extractedText = pagesText.join("\n\n").trim();
+        el("trOrig").value = extractedText || "No selectable text found (this PDF appears to be scanned).";
+        el("trOut").value = "";
+        updateChunks();
+        setStatus(statusEl, `Extracted text from ${jsDoc.numPages} page(s). Click 'Translate Right Here'!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+
+    el("trRunAi").addEventListener("click", async () => {
+      if (busy) return;
+      const srcTxt = el("trOrig").value.trim();
+      const apiKey = el("trKey").value.trim() || getKey();
+      if (!srcTxt) { setStatus(statusEl, "Upload a PDF or paste text to translate first.", "error"); return; }
+      if (!apiKey) { setStatus(statusEl, "Paste your free Google AI Studio Gemini key above for in-page translation, OR click Open in Google Translate below!", "error"); return; }
+      setKey(apiKey);
+      busy = true;
+      el("trRunAi").disabled = true;
+      el("trRunAi").textContent = "⏳ Translating...";
+      const langLabel = el("trLang").value;
+      const models = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"];
+      const sample = srcTxt.slice(0, 75000);
+      try {
+        setStatus(statusEl, `Translating into ${langLabel} right inside the page...`);
+        let ok = false, errMsg = "Translation failed.";
+        for (let i = 0; i < models.length; i++) {
+          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(models[i])}:generateContent`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: `Translate the following text accurately and naturally into ${langLabel}. Keep page markers like "--- Page 1 ---", paragraphs, numbers, names, and formatting intact. Return ONLY the translated text.\n\n${sample}` }] }],
+              generationConfig: { temperature: 0.2 }
+            })
+          });
+          let data = null;
+          try { data = await resp.json(); } catch (_) {}
+          if (resp.ok) {
+            const out = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("\n").trim();
+            if (out) {
+              translatedText = out;
+              el("trOut").value = out;
+              el("trOutStats").textContent = `${out.length.toLocaleString()} chars (${models[i]})`;
+              ok = true;
+              break;
+            }
+            errMsg = "Empty translation returned.";
+            break;
+          }
+          errMsg = data?.error?.message || `HTTP ${resp.status}`;
+          if (resp.status === 404 && i < models.length - 1) continue;
+          break;
+        }
+        setStatus(statusEl, ok ? `Translated into ${langLabel}! You can copy or download PDF below.` : `Error: ${errMsg}`, ok ? "success" : "error");
+      } catch (err) {
+        setStatus(statusEl, "Network error calling Gemini API.", "error");
+      } finally {
+        busy = false;
+        el("trRunAi").disabled = false;
+        el("trRunAi").textContent = "✨ Translate Right Here";
+      }
+    });
+
+    el("trCopy").addEventListener("click", () => {
+      const val = el("trOut").value || el("trOrig").value;
+      if (!val) return;
+      navigator.clipboard?.writeText(val);
+      window.showToast("Copied to clipboard!");
+    });
+    el("trGTrans").addEventListener("click", () => {
+      const txt = el("trOrig").value.trim();
+      if (!txt) { setStatus(statusEl, "Upload a PDF or paste text first.", "error"); return; }
+      const tl = el("trLang").selectedOptions[0]?.dataset.gt || "hi";
+      window.open("https://translate.google.com/?sl=auto&tl=" + encodeURIComponent(tl) + "&text=" + encodeURIComponent(txt.slice(0, 1800)), "_blank", "noopener");
+    });
+    el("trTxt").addEventListener("click", () => {
+      const val = (el("trOut").value || el("trOrig").value).trim();
+      if (!val) { setStatus(statusEl, "Nothing to download yet.", "error"); return; }
+      downloadBlob(new Blob([val], { type: "text/plain;charset=utf-8" }), `${baseName(file?.name || "translated")}-translated.txt`);
+    });
+    el("trPdf").addEventListener("click", async () => {
+      const val = (el("trOut").value || el("trOrig").value).trim();
+      if (!val) { setStatus(statusEl, "Translate or extract text first.", "error"); return; }
+      try {
+        // Unicode/Devanagari-safe Canvas -> A4 PDF so Hindi, Marathi, Urdu, Arabic render perfectly!
+        const { PDFDocument } = ensurePdfLib();
+        const doc = await PDFDocument.create();
+        const cw = 1190, ch = 1684, pad = 72, lineH = 36;
+        const makePg = () => {
+          const cv = document.createElement("canvas");
+          cv.width = cw; cv.height = ch;
+          const x = cv.getContext("2d");
+          x.fillStyle = "#ffffff"; x.fillRect(0, 0, cw, ch);
+          return { cv, x };
+        };
+        let { cv, x } = makePg();
+        const pages = [cv];
+        x.fillStyle = "#2563eb"; x.fillRect(0, 0, cw, 68);
+        x.fillStyle = "#ffffff"; x.font = "bold 26px Inter, 'Noto Sans Devanagari', Arial, sans-serif";
+        x.fillText(`PDFFoxTools — Translated (${el("trLang").value})`, pad, 44);
+        let y = 122;
+        const font = "23px Inter, 'Noto Sans Devanagari', Arial, sans-serif";
+        val.split("\n").forEach((raw) => {
+          x.font = font;
+          const words = raw.trim() ? raw.split(/\s+/) : [];
+          const wrapped = [];
+          if (!words.length) wrapped.push("");
+          else {
+            let cur = "";
+            words.forEach((w) => {
+              const t = cur ? cur + " " + w : w;
+              if (x.measureText(t).width > cw - pad * 2 && cur) { wrapped.push(cur); cur = w; }
+              else cur = t;
+            });
+            if (cur) wrapped.push(cur);
+          }
+          wrapped.forEach((ln) => {
+            if (y > ch - pad) { ({ cv, x } = makePg()); pages.push(cv); y = pad + 26; }
+            x.font = font;
+            x.fillStyle = /^---\s*Page/.test(ln) ? "#1d4ed8" : "#0f172a";
+            x.fillText(ln, pad, y);
+            y += ln ? lineH : 18;
+          });
+        });
+        for (const pcv of pages) {
+          const blob = await new Promise((r) => pcv.toBlob(r, "image/jpeg", 0.92));
+          const img = await doc.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+          const pg = doc.addPage(PAGE_SIZES.A4);
+          pg.drawImage(img, { x: 0, y: 0, width: PAGE_SIZES.A4[0], height: PAGE_SIZES.A4[1] });
+        }
+        downloadBytes(await doc.save({ useObjectStreams: true }), `${baseName(file?.name || "document")}-translated.pdf`);
+        setStatus(statusEl, "Translated PDF ready — click Download below!", "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+  }
+
   function mountPassportStudio(tool, ctx) {
     if (tool.id === "exam-signature-resizer") {
       ctx.body.innerHTML = `
@@ -9931,10 +10528,12 @@
       if (["images-to-pdf", "jpg-to-pdf", "png-to-pdf", "webp-to-pdf", "svg-to-pdf", "scan-to-pdf"].includes(id)) return mountImagesToPdf(tool, ctx);
       if (["pdf-to-jpg", "pdf-to-png", "pdf-to-images-zip", "pdf-snapshot", "extract-pdf-images"].includes(id)) return mountPdfToImages(tool, ctx);
       if (id === "ai-summarizer") return mountPdfSummarizer(tool, ctx);
-      if (["pdf-ocr", "pdf-to-word", "pdf-to-excel", "translate-pdf"].includes(id)) return mountTextExtractor(tool, ctx);
+      if (id === "translate-pdf") return mountTranslatePdf(tool, ctx);
+      if (["pdf-ocr", "pdf-to-word", "pdf-to-excel"].includes(id)) return mountTextExtractor(tool, ctx);
       if (["pdf-info", "compare-pdfs", "unlock-pdf"].includes(id)) return mountInfoCompare(tool, ctx);
       if (["compress-image-kb", "image-resizer", "image-to-webp", "png-to-jpg", "rotate-flip-image"].includes(id)) return mountImageTool(tool, ctx);
-      if (["passport-photo-maker", "exam-signature-resizer"].includes(id)) return mountPassportStudio(tool, ctx);
+      if (id === "exam-signature-resizer") return mountExamSignature(tool, ctx);
+      if (id === "passport-photo-maker") return mountPassportStudio(tool, ctx);
       if (["pdf-overlay", "pages-per-sheet", "halve-pdf-pages", "search-pdf", "view-pdf", "print-pdf", "photo-collage", "create-card", "xml-to-pdf", "validate-e-invoice"].includes(id)) return mountExtraTool(tool, ctx);
       return mountSimplePdfOp(tool, ctx);
     }

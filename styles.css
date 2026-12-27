@@ -61,17 +61,20 @@
 
 html {
   scroll-behavior: smooth;
+  font-size: 16px;
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: "Inter", "Noto Sans Devanagari", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 1rem;
   background-color: var(--bg);
   color: var(--text);
-  line-height: 1.5;
+  line-height: 1.56;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 a {
@@ -517,9 +520,9 @@ button {
 }
 
 .tool-card-title {
-  font-size: 0.78rem;
+  font-size: 0.86rem;
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 1.32;
   color: var(--text);
   word-break: break-word;
 }
@@ -533,19 +536,33 @@ button {
   background: var(--bg-soft);
 }
 
-/* All Tools Page */
+/* All Tools & Tool Pages — Proper Back to Home Button */
 .back-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.84rem;
-  font-weight: 500;
+  gap: 7px;
+  font-size: 0.9rem;
+  font-weight: 700;
   color: var(--primary);
-  margin-bottom: 14px;
+  background-color: var(--surface);
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  padding: 8px 18px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-sm);
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
 }
 
 .back-link:hover {
-  text-decoration: underline;
+  background-color: rgba(37, 99, 235, 0.08);
+  border-color: var(--primary);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+  text-decoration: none;
+}
+
+.back-link:active {
+  transform: translateY(0);
 }
 
 .page-title-center {
@@ -677,40 +694,53 @@ button {
 }
 
 .choose-files-wrap {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .btn-choose {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   background-color: var(--orange);
   color: #ffffff;
-  font-weight: 700;
-  font-size: 0.9375rem;
-  padding: 12px 28px;
+  font-weight: 800;
+  font-size: 1.06rem;
+  letter-spacing: 0.01em;
+  min-width: 248px;
+  padding: 15px 38px;
   border: none;
   border-radius: var(--radius-pill);
-  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.35);
-  transition: background-color 0.15s, transform 0.1s;
+  box-shadow: 0 6px 18px rgba(245, 158, 11, 0.38);
+  transition: background-color 0.15s, transform 0.12s, box-shadow 0.15s;
 }
 
 .btn-choose:hover {
   background-color: var(--orange-hover);
   transform: translateY(-1px);
+  box-shadow: 0 8px 22px rgba(217, 119, 6, 0.42);
 }
 
 .btn-choose svg {
-  width: 18px;
-  height: 18px;
+  width: 21px;
+  height: 21px;
 }
 
 .drop-hint {
-  font-size: 0.78rem;
+  font-size: 0.88rem;
   color: var(--text-muted);
-  margin-top: 6px;
-  margin-bottom: 18px;
+  margin-top: 8px;
+  margin-bottom: 20px;
+}
+
+@media (max-width: 440px) {
+  .btn-choose {
+    width: 100%;
+    min-width: 0;
+    max-width: 310px;
+    padding: 14px 24px;
+    font-size: 1rem;
+  }
 }
 
 .file-input-hidden {
@@ -4067,5 +4097,115 @@ input[type="range"] {
   }
   .color-theme-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Official Font Scale Polish + Exam Signature Steps + Side-by-Side Translate */
+.hero-subtitle {
+  font-size: 1.02rem;
+}
+
+.tool-hero-desc {
+  font-size: 0.98rem;
+}
+
+.tool-btn {
+  font-size: 0.84rem;
+}
+
+.ctrl-label,
+.field-group label {
+  font-size: 0.84rem;
+}
+
+.sig-steps-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.sig-step-pill {
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sig-step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sig-compliance-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  justify-content: center;
+}
+
+.sig-badge-ok {
+  background: rgba(5, 150, 105, 0.12);
+  color: #059669;
+  border: 1px solid rgba(5, 150, 105, 0.35);
+  border-radius: 99px;
+  padding: 4px 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.sig-badge-warn {
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  border-radius: 99px;
+  padding: 4px 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.tr-split-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.tr-pane label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 5px;
+}
+
+.tr-chunk-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+@media (max-width: 720px) {
+  .sig-steps-bar,
+  .tr-split-grid {
+    grid-template-columns: 1fr;
   }
 }
