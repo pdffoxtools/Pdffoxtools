@@ -3927,3 +3927,145 @@ input[type="range"] {
   font-weight: 800;
   cursor: pointer;
 }
+
+/* =====================================================================
+   Pro Batch Studios: Invert Color Swatches, Mix Slots, Booklet, Repair
+   ===================================================================== */
+.color-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.color-theme-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 6px;
+  border: 1.5px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.color-theme-btn:hover {
+  border-color: var(--primary);
+}
+
+.color-theme-btn.active {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+}
+
+.color-swatch-pair {
+  width: 44px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid rgba(100, 116, 139, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.split-compare-wrap {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+  max-width: 100%;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.16);
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+}
+
+.split-compare-wrap canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.split-compare-range {
+  width: 100%;
+  max-width: 340px;
+  margin-top: 8px;
+  accent-color: var(--primary);
+}
+
+.mix-slots-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.mix-slot-card {
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--bg-soft);
+  text-align: left;
+  font-size: 0.8rem;
+}
+
+.mix-slot-card.slot-a {
+  border-color: rgba(37, 99, 235, 0.55);
+  background: rgba(37, 99, 235, 0.05);
+}
+
+.mix-slot-card.slot-b {
+  border-color: rgba(5, 150, 105, 0.55);
+  background: rgba(5, 150, 105, 0.05);
+}
+
+.diag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.diag-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.79rem;
+}
+
+.diag-ok { color: #059669; font-weight: 800; }
+.diag-warn { color: #d97706; font-weight: 800; }
+.diag-bad { color: #dc2626; font-weight: 800; }
+
+.diag-log {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  max-height: 150px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 640px) {
+  .mix-slots-row {
+    grid-template-columns: 1fr;
+  }
+  .color-theme-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

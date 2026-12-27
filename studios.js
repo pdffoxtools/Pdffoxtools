@@ -3605,6 +3605,1380 @@
   }
 
   /* =====================================================================
+     5h. DUPLICATE PDF PAGES STUDIO (Live Copy Grid + Modes)
+     ===================================================================== */
+  function mountDuplicatePdf(tool, ctx) {
+    let currentFile = null, pdfBytes = null, thumbs = [], selected = new Set();
+
+    ctx.body.innerHTML = `
+      <div class="form-grid" style="margin-bottom:10px">
+        <div class="field-group">
+          <label>Duplicate Mode</label>
+          <select id="dpMode" class="ctrl-select">
+            <option value="selected" selected>Duplicate Selected Pages</option>
+            <option value="all">Duplicate Every Page</option>
+            <option value="document">Repeat Whole Document (1,2,3 → 1,2,3,1,2,3)</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label>Extra Copies to Add</label>
+          <input id="dpCopies" type="number" min="1" max="10" value="1" class="ctrl-input" />
+        </div>
+        <div class="field-group" id="dpPlaceWrap">
+          <label>Placement Order</label>
+          <select id="dpPlace" class="ctrl-select">
+            <option value="adjacent" selected>Side-by-Side (P1, P1, P2, P2)</option>
+            <option value="append">Append Copies at End (P1, P2, P1, P2)</option>
+          </select>
+        </div>
+        <div class="field-group" id="dpRangeWrap">
+          <label>Pages Range (e.g. 1, 3-4)</label>
+          <input id="dpRange" class="ctrl-input" placeholder="Click cards or type 1, 3" />
+        </div>
+      </div>
+      <div class="studio-toolbar" style="margin-bottom:8px">
+        <button type="button" class="tool-btn" id="dpAll">✓ Select All</button>
+        <button type="button" class="tool-btn" id="dpNone">Clear</button>
+        <button type="button" class="tool-btn" id="dpOdd">Odd Pages</button>
+        <button type="button" class="tool-btn" id="dpEven">Even Pages</button>
+      </div>
+      <div class="split-summary-box" id="dpSummary">Upload a PDF above to preview every duplicated page live.</div>
+      <div class="canvas-stage">
+        <div class="canvas-empty-msg" id="dpEmpty">Upload a PDF above to see live original &amp; COPY cards.</div>
+        <div class="split-thumb-grid" id="dpGrid" style="display:none"></div>
+      </div>
+      <div class="studio-footer">
+        <div class="studio-status" id="dpStatus">Choose a PDF file above.</div>
+        <button type="button" class="btn-primary-green" id="dpRunBtn">📋 Create Duplicated PDF</button>
+      </div>
+    `;
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("dpStatus");
+
+    function buildPlan() {
+      const mode = el("dpMode").value;
+      const copies = Math.max(1, Math.min(10, Number(el("dpCopies").value) || 1));
+      const place = el("dpPlace").value;
+      const plan = [];
+      if (mode === "document") {
+        for (let r = 0; r <= copies; r++) {
+          thumbs.forEach((_, i) => plan.push({ origIdx: i, isCopy: r > 0 }));
+        }
+        return plan;
+      }
+      const isTarget = (i) => mode === "all" || selected.has(i);
+      if (place === "append") {
+        thumbs.forEach((_, i) => plan.push({ origIdx: i, isCopy: false }));
+        for (let c = 0; c < copies; c++) {
+          thumbs.forEach((_, i) => { if (isTarget(i)) plan.push({ origIdx: i, isCopy: true }); });
+        }
+      } else {
+        thumbs.forEach((_, i) => {
+          plan.push({ origIdx: i, isCopy: false });
+          if (isTarget(i)) { for (let c = 0; c < copies; c++) plan.push({ origIdx: i, isCopy: true }); }
+        });
+      }
+      return plan;
+    }
+
+    function syncRange() {
+      const nums = Array.from(selected).sort((a, b) => a - b).map((x) => x + 1);
+      el("dpRange").value = nums.join(", ");
+    }
+
+    function render() {
+      const mode = el("dpMode").value;
+      el("dpRangeWrap").hidden = mode !== "selected";
+      el("dpPlaceWrap").hidden = mode === "document";
+      if (!thumbs.length) { el("dpGrid").style.display = "none"; el("dpEmpty").style.display = "flex"; return; }
+      el("dpEmpty").style.display = "none";
+      el("dpGrid").style.display = "grid";
+      const plan = buildPlan();
+      const added = plan.length - thumbs.length;
+      el("dpSummary").innerHTML = `<strong>Original:</strong> ${thumbs.length} page(s) &nbsp;→&nbsp; <strong>New Total:</strong> ${plan.length} page(s) <span class="split-part-pill">+${added} copy</span> &nbsp;•&nbsp; <em>${mode === "selected" ? "Click any original page to toggle copying." : "Showing live output preview."}</em>`;
+
+      el("dpGrid").innerHTML = plan.slice(0, 60).map((it, pos) => `
+        <div class="thumb-card split-card ${it.isCopy ? "selected" : ""}" ${!it.isCopy && mode === "selected" ? `data-dp-pick="${it.origIdx}" style="cursor:pointer"` : ""}>
+          <div class="split-card-badge" style="${it.isCopy ? "background:rgba(15,138,72,0.16);color:#0f8a48" : ""}">${it.isCopy ? `COPY #${pos + 1}` : `#${pos + 1}`}</div>
+          <div class="split-thumb-wrap"><img src="${thumbs[it.origIdx]}" alt="Page ${it.origIdx + 1}" /></div>
+          <div class="thumb-meta">Page ${it.origIdx + 1}${it.isCopy ? " (copy)" : ""}</div>
+        </div>
+      `).join("") + (plan.length > 60 ? `<div class="thumb-card" style="justify-content:center"><strong>+${plan.length - 60} more</strong></div>` : "");
+
+      el("dpGrid").querySelectorAll("[data-dp-pick]").forEach((card) => {
+        card.addEventListener("click", () => {
+          const i = Number(card.dataset.dpPick);
+          if (selected.has(i)) selected.delete(i); else selected.add(i);
+          syncRange();
+          render();
+        });
+      });
+    }
+
+    ["dpMode", "dpCopies", "dpPlace"].forEach((id) => { el(id).addEventListener("input", render); el(id).addEventListener("change", render); });
+    el("dpRange").addEventListener("input", () => {
+      selected = new Set(parsePageRanges(el("dpRange").value, thumbs.length));
+      render();
+    });
+    el("dpAll").addEventListener("click", () => { selected = new Set(thumbs.map((_, i) => i)); syncRange(); render(); });
+    el("dpNone").addEventListener("click", () => { selected.clear(); syncRange(); render(); });
+    el("dpOdd").addEventListener("click", () => { selected = new Set(thumbs.map((_, i) => i).filter((i) => i % 2 === 0)); syncRange(); render(); });
+    el("dpEven").addEventListener("click", () => { selected = new Set(thumbs.map((_, i) => i).filter((i) => i % 2 === 1)); syncRange(); render(); });
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount"); if (rm) rm.innerHTML = "";
+      if (!files.length) { thumbs = []; pdfBytes = null; render(); return; }
+      try {
+        currentFile = files[0];
+        pdfBytes = await readBytes(currentFile);
+        const doc = await openPdfJs(pdfBytes);
+        thumbs = []; selected = new Set([0]);
+        for (let i = 1; i <= doc.numPages; i++) {
+          const c = document.createElement("canvas");
+          await renderPdfPage(doc, i, 0.36, c);
+          thumbs.push(c.toDataURL("image/jpeg", 0.78));
+        }
+        syncRange();
+        render();
+        setStatus(statusEl, `Loaded ${thumbs.length} page(s). Adjust copies or click pages!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+
+    el("dpRunBtn").addEventListener("click", async () => {
+      if (!pdfBytes || !thumbs.length) { setStatus(statusEl, "Upload a PDF first.", "error"); return; }
+      try {
+        const plan = buildPlan();
+        const { PDFDocument } = ensurePdfLib();
+        const src = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+        const dst = await PDFDocument.create();
+        for (const it of plan) {
+          const [p] = await dst.copyPages(src, [it.origIdx]);
+          dst.addPage(p);
+        }
+        const out = await dst.save({ useObjectStreams: true });
+        downloadBytes(out, `${baseName(currentFile.name)}-duplicated.pdf`);
+        setStatus(statusEl, `Created ${plan.length}-page PDF (${fmtSize(out.length)}) — click Download below!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+  }
+
+  /* =====================================================================
+     5i. REVERSE PDF ORDER STUDIO (Live Before -> After Visual Strip)
+     ===================================================================== */
+  function mountReversePdf(tool, ctx) {
+    let currentFile = null, pdfBytes = null, thumbs = [];
+
+    ctx.body.innerHTML = `
+      <div class="form-grid" style="margin-bottom:10px">
+        <div class="field-group">
+          <label>Reverse Mode</label>
+          <select id="rvMode" class="ctrl-select">
+            <option value="all" selected>Reverse All Pages (Last → First)</option>
+            <option value="range">Reverse Only Selected Range</option>
+            <option value="chunks">Reverse Within Chunks (e.g. Pairs: 2,1,4,3)</option>
+            <option value="odd">Reverse Odd Pages Only</option>
+            <option value="even">Reverse Even Pages Only</option>
+          </select>
+        </div>
+        <div class="field-group" id="rvRangeWrap" hidden>
+          <label>Range to Reverse (e.g. 2-5)</label>
+          <input id="rvRange" class="ctrl-input" placeholder="e.g. 2-5" />
+        </div>
+        <div class="field-group" id="rvChunkWrap" hidden>
+          <label>Chunk Size (N pages)</label>
+          <input id="rvChunk" type="number" min="2" max="50" value="2" class="ctrl-input" />
+        </div>
+        <div class="field-group" style="justify-content:flex-end">
+          <label class="crop-check-row"><input type="checkbox" id="rvRot180" /><span>Also Rotate Reversed Pages 180°</span></label>
+        </div>
+      </div>
+
+      <div class="split-summary-box" id="rvSummary">Upload a PDF above to visually compare original vs reversed order live.</div>
+      <div class="canvas-stage">
+        <div class="canvas-empty-msg" id="rvEmpty">Upload a PDF above to see the live reversed page sequence.</div>
+        <div class="split-thumb-grid" id="rvGrid" style="display:none"></div>
+      </div>
+      <div class="studio-footer">
+        <div class="studio-status" id="rvStatus">Choose a PDF file above.</div>
+        <button type="button" class="btn-primary-green" id="rvRunBtn">⇄ Create Reversed PDF</button>
+      </div>
+    `;
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("rvStatus");
+
+    function buildOrder() {
+      const n = thumbs.length;
+      const arr = thumbs.map((_, i) => i);
+      if (!n) return [];
+      const mode = el("rvMode").value;
+      if (mode === "all") return arr.slice().reverse();
+      if (mode === "range") {
+        const idxs = parsePageRanges(el("rvRange").value, n);
+        if (idxs.length < 2) return arr;
+        const out = arr.slice();
+        const revVals = idxs.map((i) => arr[i]).reverse();
+        idxs.forEach((pos, k) => { out[pos] = revVals[k]; });
+        return out;
+      }
+      if (mode === "chunks") {
+        const cs = Math.max(2, Number(el("rvChunk").value) || 2);
+        const out = [];
+        for (let i = 0; i < n; i += cs) out.push(...arr.slice(i, i + cs).reverse());
+        return out;
+      }
+      if (mode === "odd") {
+        const odds = arr.filter((i) => i % 2 === 0).reverse();
+        let oi = 0;
+        return arr.map((i) => i % 2 === 0 ? odds[oi++] : i);
+      }
+      const evens = arr.filter((i) => i % 2 === 1).reverse();
+      let ei = 0;
+      return arr.map((i) => i % 2 === 1 ? evens[ei++] : i);
+    }
+
+    function render() {
+      const mode = el("rvMode").value;
+      el("rvRangeWrap").hidden = mode !== "range";
+      el("rvChunkWrap").hidden = mode !== "chunks";
+      if (!thumbs.length) { el("rvGrid").style.display = "none"; el("rvEmpty").style.display = "flex"; return; }
+      el("rvEmpty").style.display = "none";
+      el("rvGrid").style.display = "grid";
+      const order = buildOrder();
+      const rot180 = el("rvRot180").checked;
+      const origSeq = thumbs.map((_, i) => `P${i + 1}`).slice(0, 10).join(" → ");
+      const newSeq = order.map((i) => `P${i + 1}`).slice(0, 10).join(" → ");
+      el("rvSummary").innerHTML = `<strong>Original:</strong> <code>${origSeq}${thumbs.length > 10 ? "…" : ""}</code><br /><strong>New Order:</strong> <code style="color:var(--primary)">${newSeq}${order.length > 10 ? "…" : ""}</code>${rot180 ? " • <strong>Rotated 180°</strong>" : ""}`;
+      el("rvGrid").innerHTML = order.slice(0, 60).map((origIdx, pos) => `
+        <div class="thumb-card split-card ${origIdx !== pos ? "selected" : ""}">
+          <div class="split-card-badge">New #${pos + 1}</div>
+          <div class="split-thumb-wrap"><img src="${thumbs[origIdx]}" alt="Page ${origIdx + 1}" style="transform:rotate(${rot180 ? 180 : 0}deg)" /></div>
+          <div class="thumb-meta">Was Page ${origIdx + 1}</div>
+        </div>
+      `).join("");
+    }
+
+    ["rvMode", "rvRange", "rvChunk", "rvRot180"].forEach((id) => { el(id).addEventListener("input", render); el(id).addEventListener("change", render); });
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount"); if (rm) rm.innerHTML = "";
+      if (!files.length) { thumbs = []; pdfBytes = null; render(); return; }
+      try {
+        currentFile = files[0];
+        pdfBytes = await readBytes(currentFile);
+        const doc = await openPdfJs(pdfBytes);
+        thumbs = [];
+        for (let i = 1; i <= doc.numPages; i++) {
+          const c = document.createElement("canvas");
+          await renderPdfPage(doc, i, 0.36, c);
+          thumbs.push(c.toDataURL("image/jpeg", 0.78));
+        }
+        el("rvRange").value = doc.numPages >= 2 ? `1-${doc.numPages}` : "1";
+        render();
+        setStatus(statusEl, `Loaded ${thumbs.length} page(s). Previewing live reversed order!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+
+    el("rvRunBtn").addEventListener("click", async () => {
+      if (!pdfBytes || !thumbs.length) { setStatus(statusEl, "Upload a PDF first.", "error"); return; }
+      try {
+        const order = buildOrder();
+        const rot180 = el("rvRot180").checked;
+        const { PDFDocument, degrees } = ensurePdfLib();
+        const src = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+        const dst = await PDFDocument.create();
+        for (let pos = 0; pos < order.length; pos++) {
+          const origIdx = order[pos];
+          const [p] = await dst.copyPages(src, [origIdx]);
+          if (rot180) p.setRotation(degrees(((p.getRotation().angle || 0) + 180) % 360));
+          dst.addPage(p);
+        }
+        const out = await dst.save({ useObjectStreams: true });
+        downloadBytes(out, `${baseName(currentFile.name)}-reversed.pdf`);
+        setStatus(statusEl, `Reversed ${order.length} page(s) (${fmtSize(out.length)}) — click Download below!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+  }
+
+  /* =====================================================================
+     5j. ALTERNATE & MIX PDFs STUDIO (Dual Slots + Duplex Reverse + Live Preview)
+     ===================================================================== */
+  function mountAlternateMix(tool, ctx) {
+    let fileA = null, fileB = null, bytesA = null, bytesB = null, thumbsA = [], thumbsB = [];
+
+    ctx.body.innerHTML = `
+      <div class="mix-slots-row">
+        <div class="mix-slot-card slot-a">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px">
+            <strong style="color:#2563eb">PDF A (Front Scans)</strong>
+            <button type="button" class="tool-btn" id="mxPickA" style="padding:3px 9px;font-size:0.74rem">Choose A</button>
+            <input type="file" id="mxInpA" accept=".pdf,application/pdf" class="file-input-hidden" />
+          </div>
+          <div id="mxNameA" style="color:var(--text-muted);font-size:0.76rem">No file selected</div>
+        </div>
+        <div class="mix-slot-card slot-b">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px">
+            <strong style="color:#059669">PDF B (Back Scans)</strong>
+            <button type="button" class="tool-btn" id="mxPickB" style="padding:3px 9px;font-size:0.74rem">Choose B</button>
+            <input type="file" id="mxInpB" accept=".pdf,application/pdf" class="file-input-hidden" />
+          </div>
+          <div id="mxNameB" style="color:var(--text-muted);font-size:0.76rem">No file selected</div>
+        </div>
+      </div>
+
+      <div class="form-grid" style="margin-bottom:10px">
+        <div class="field-group">
+          <label>Interleave Pattern</label>
+          <select id="mxPattern" class="ctrl-select">
+            <option value="ab" selected>A1, B1, A2, B2 (Standard)</option>
+            <option value="ba">B1, A1, B2, A2 (Start with B)</option>
+            <option value="nm">Custom Take N from A, M from B</option>
+          </select>
+        </div>
+        <div class="field-group" id="mxTakeWrap" hidden>
+          <label>Take N (A) / M (B)</label>
+          <div style="display:flex;gap:6px">
+            <input id="mxTakeA" type="number" min="1" max="20" value="1" class="ctrl-input" title="Pages from A" />
+            <input id="mxTakeB" type="number" min="1" max="20" value="1" class="ctrl-input" title="Pages from B" />
+          </div>
+        </div>
+        <div class="field-group">
+          <label>If Page Counts Differ</label>
+          <select id="mxUneven" class="ctrl-select">
+            <option value="append" selected>Append Remaining Pages</option>
+            <option value="pad">Insert Blank Spacer Pages</option>
+            <option value="stop">Stop at Shorter PDF</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label>Rotate A / B</label>
+          <div style="display:flex;gap:6px">
+            <select id="mxRotA" class="ctrl-select"><option value="0">A: 0°</option><option value="90">A: 90°</option><option value="180">A: 180°</option><option value="270">A: 270°</option></select>
+            <select id="mxRotB" class="ctrl-select"><option value="0">B: 0°</option><option value="90">B: 90°</option><option value="180">B: 180°</option><option value="270">B: 270°</option></select>
+          </div>
+        </div>
+      </div>
+
+      <div class="studio-toolbar" style="margin-bottom:8px">
+        <label class="crop-check-row"><input type="checkbox" id="mxRevA" /><span>Reverse PDF A</span></label>
+        <label class="crop-check-row"><input type="checkbox" id="mxRevB" /><span><strong>Reverse PDF B</strong> (Duplex Back Scans!)</span></label>
+        <button type="button" class="tool-btn" id="mxSwap">⇄ Swap A ↔ B</button>
+      </div>
+
+      <div class="split-summary-box" id="mxSummary">Upload 2 PDFs (drop both together or use Choose A / Choose B) to preview the exact interleaved output live.</div>
+      <div class="canvas-stage">
+        <div class="canvas-empty-msg" id="mxEmpty">Waiting for PDF A and PDF B…</div>
+        <div class="split-thumb-grid" id="mxGrid" style="display:none"></div>
+      </div>
+      <div class="studio-footer">
+        <div class="studio-status" id="mxStatus">Select PDF A and PDF B to start.</div>
+        <button type="button" class="btn-primary-green" id="mxRunBtn">🔀 Create Mixed PDF</button>
+      </div>
+    `;
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("mxStatus");
+
+    function buildMixPlan() {
+      const revA = el("mxRevA").checked, revB = el("mxRevB").checked;
+      const listA = thumbsA.map((_, i) => ({ src: "A", idx: i }));
+      const listB = thumbsB.map((_, i) => ({ src: "B", idx: i }));
+      if (revA) listA.reverse();
+      if (revB) listB.reverse();
+      const pat = el("mxPattern").value;
+      const uneven = el("mxUneven").value;
+      const nA = pat === "nm" ? Math.max(1, Number(el("mxTakeA").value) || 1) : 1;
+      const nB = pat === "nm" ? Math.max(1, Number(el("mxTakeB").value) || 1) : 1;
+      const firstB = pat === "ba";
+      let ia = 0, ib = 0;
+      const plan = [];
+      const pull = (list, count, isA) => {
+        for (let k = 0; k < count; k++) {
+          const ptr = isA ? ia : ib;
+          if (ptr < list.length) {
+            plan.push(list[ptr]);
+            if (isA) ia++; else ib++;
+          } else if (uneven === "pad") {
+            plan.push({ src: "BLANK", idx: -1 });
+          }
+        }
+      };
+      while (ia < listA.length || ib < listB.length) {
+        if (uneven === "stop" && (ia >= listA.length || ib >= listB.length)) break;
+        if (firstB) { pull(listB, nB, false); pull(listA, nA, true); }
+        else { pull(listA, nA, true); pull(listB, nB, false); }
+      }
+      return plan;
+    }
+
+    function render() {
+      el("mxTakeWrap").hidden = el("mxPattern").value !== "nm";
+      el("mxNameA").textContent = fileA ? `${fileA.name} (${thumbsA.length} pg)` : "No file selected";
+      el("mxNameB").textContent = fileB ? `${fileB.name} (${thumbsB.length} pg)` : "No file selected";
+      if (!thumbsA.length && !thumbsB.length) { el("mxGrid").style.display = "none"; el("mxEmpty").style.display = "flex"; return; }
+      el("mxEmpty").style.display = "none";
+      el("mxGrid").style.display = "grid";
+      const plan = buildMixPlan();
+      const rotA = Number(el("mxRotA").value) || 0, rotB = Number(el("mxRotB").value) || 0;
+      const seq = plan.slice(0, 12).map((x) => x.src === "BLANK" ? "Blank" : `${x.src}${x.idx + 1}`).join(" → ");
+      el("mxSummary").innerHTML = `<strong>Output: ${plan.length} page(s)</strong> — Order: <code>${seq}${plan.length > 12 ? "…" : ""}</code>`;
+
+      el("mxGrid").innerHTML = plan.slice(0, 60).map((it, pos) => {
+        if (it.src === "BLANK") {
+          return `<div class="thumb-card split-card"><div class="split-card-badge">Blank</div><div class="split-thumb-wrap" style="border:2px dashed #94a3b8"><span style="font-size:0.68rem;color:var(--text-muted)">SPACER</span></div><div class="thumb-meta">#${pos + 1}</div></div>`;
+        }
+        const isA = it.src === "A";
+        const rot = isA ? rotA : rotB;
+        const badgeStyle = isA ? "background:rgba(37,99,235,0.14);color:#2563eb" : "background:rgba(5,150,105,0.14);color:#059669";
+        return `<div class="thumb-card split-card" style="border-color:${isA ? "#2563eb" : "#059669"}">
+          <div class="split-card-badge" style="${badgeStyle}">${it.src}${it.idx + 1} (#${pos + 1})</div>
+          <div class="split-thumb-wrap"><img src="${isA ? thumbsA[it.idx] : thumbsB[it.idx]}" alt="${it.src}${it.idx + 1}" style="transform:rotate(${rot}deg)" /></div>
+          <div class="thumb-meta">PDF ${it.src} • P${it.idx + 1}</div>
+        </div>`;
+      }).join("");
+    }
+
+    async function loadSlot(slot, f) {
+      if (!f) return;
+      try {
+        const bytes = await readBytes(f);
+        const doc = await openPdfJs(bytes);
+        const arr = [];
+        for (let i = 1; i <= doc.numPages; i++) {
+          const c = document.createElement("canvas");
+          await renderPdfPage(doc, i, 0.34, c);
+          arr.push(c.toDataURL("image/jpeg", 0.78));
+        }
+        if (slot === "A") { fileA = f; bytesA = bytes; thumbsA = arr; }
+        else { fileB = f; bytesB = bytes; thumbsB = arr; }
+        render();
+        setStatus(statusEl, thumbsA.length && thumbsB.length ? "Both PDFs loaded — previewing mixed order live!" : `Loaded PDF ${slot}. Now add the second PDF!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    }
+
+    el("mxPickA").addEventListener("click", () => el("mxInpA").click());
+    el("mxPickB").addEventListener("click", () => el("mxInpB").click());
+    el("mxInpA").addEventListener("change", () => loadSlot("A", el("mxInpA").files[0]));
+    el("mxInpB").addEventListener("change", () => loadSlot("B", el("mxInpB").files[0]));
+    el("mxSwap").addEventListener("click", () => {
+      [fileA, fileB] = [fileB, fileA];
+      [bytesA, bytesB] = [bytesB, bytesA];
+      [thumbsA, thumbsB] = [thumbsB, thumbsA];
+      render();
+    });
+    ["mxPattern", "mxTakeA", "mxTakeB", "mxUneven", "mxRotA", "mxRotB", "mxRevA", "mxRevB"].forEach((id) => {
+      el(id).addEventListener("input", render);
+      el(id).addEventListener("change", render);
+    });
+
+    wireFilePicker(tool, ctx, async (files) => {
+      if (files[0]) await loadSlot("A", files[0]);
+      if (files[1]) await loadSlot("B", files[1]);
+    });
+
+    el("mxRunBtn").addEventListener("click", async () => {
+      if (!bytesA || !bytesB) { setStatus(statusEl, "Please load both PDF A and PDF B.", "error"); return; }
+      try {
+        const { PDFDocument, degrees } = ensurePdfLib();
+        const dA = await PDFDocument.load(bytesA, { ignoreEncryption: true });
+        const dB = await PDFDocument.load(bytesB, { ignoreEncryption: true });
+        const dst = await PDFDocument.create();
+        const rotA = Number(el("mxRotA").value) || 0, rotB = Number(el("mxRotB").value) || 0;
+        const plan = buildMixPlan();
+        for (const it of plan) {
+          if (it.src === "BLANK") {
+            const sz = dA.getPage(0).getSize();
+            dst.addPage([sz.width, sz.height]);
+            continue;
+          }
+          const srcDoc = it.src === "A" ? dA : dB;
+          const rot = it.src === "A" ? rotA : rotB;
+          const [p] = await dst.copyPages(srcDoc, [it.idx]);
+          if (rot) p.setRotation(degrees(((p.getRotation().angle || 0) + rot) % 360));
+          dst.addPage(p);
+        }
+        const out = await dst.save({ useObjectStreams: true });
+        downloadBytes(out, "mixed-pdffoxtools.pdf");
+        setStatus(statusEl, `Mixed ${plan.length} page(s) (${fmtSize(out.length)}) — click Download below!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+  }
+
+  /* =====================================================================
+     5k. CREATE BOOKLET STUDIO (Pro Imposition + Live Spread Preview)
+     ===================================================================== */
+  function mountBookletPdf(tool, ctx) {
+    let currentFile = null, pdfBytes = null, thumbs = [], curSheet = 0;
+
+    ctx.body.innerHTML = `
+      <div class="crop-workspace">
+        <div class="crop-stage-card">
+          <div class="crop-stage-head">
+            <span id="bkSpreadLabel">Live Spread Preview (Fold Line &amp; Page Order)</span>
+            <strong id="bkSheetCount">—</strong>
+          </div>
+          <div class="crop-canvas-wrap">
+            <div class="live-preview-placeholder" id="bkPlaceholder">Upload a PDF above to preview exact printable booklet sheets (Front &amp; Back) live.</div>
+            <canvas id="bkCv" class="crop-result-cv" style="display:none"></canvas>
+          </div>
+          <div class="crop-nav-row" id="bkNavRow" style="display:none">
+            <button type="button" class="tool-btn" id="bkPrev">◀ Prev Sheet</button>
+            <span class="ctrl-label" id="bkLbl" style="margin:0;min-width:120px">Sheet 1 / 1</span>
+            <button type="button" class="tool-btn" id="bkNext">Next Sheet ▶</button>
+          </div>
+        </div>
+
+        <aside class="crop-side-panel">
+          <div class="field-group" style="margin:0">
+            <label>Imposition Layout</label>
+            <select id="bkMode" class="ctrl-select">
+              <option value="saddle" selected>Saddle-Stitch Booklet (True Fold Order)</option>
+              <option value="2up">2-Up Side-by-Side (1-2, 3-4…)</option>
+              <option value="flip">Vertical Top-Bottom (Flipbook)</option>
+            </select>
+          </div>
+          <div class="field-group" style="margin:0">
+            <label>Binding Edge</label>
+            <select id="bkBind" class="ctrl-select">
+              <option value="left" selected>Left Edge (Standard LTR)</option>
+              <option value="right">Right Edge (RTL / Manga)</option>
+            </select>
+          </div>
+          <div class="field-group" style="margin:0">
+            <label>Output Sheet Size</label>
+            <select id="bkSize" class="ctrl-select">
+              <option value="A4" selected>A4 Landscape (297 × 210 mm)</option>
+              <option value="A3">A3 Landscape (420 × 297 mm)</option>
+              <option value="Letter">Letter Landscape (11 × 8.5 in)</option>
+              <option value="Legal">Legal Landscape (14 × 8.5 in)</option>
+            </select>
+          </div>
+          <div class="field-group" style="margin:0">
+            <label>Output Sides Filter</label>
+            <select id="bkSides" class="ctrl-select">
+              <option value="both" selected>Both Sides (Duplex Order)</option>
+              <option value="front">Front Sides Only</option>
+              <option value="back">Back Sides Only</option>
+            </select>
+          </div>
+          <div class="crop-margins-grid">
+            <div class="crop-margin-item"><label>Gutter (mm)</label><input id="bkGutter" type="number" min="0" max="24" value="6" /></div>
+            <div class="crop-margin-item"><label>Outer Margin</label><input id="bkMargin" type="number" min="0" max="20" value="6" /></div>
+          </div>
+          <label class="crop-check-row"><input type="checkbox" id="bkFoldLine" checked /><span>Draw Dashed Fold Line</span></label>
+          <label class="crop-check-row"><input type="checkbox" id="bkBorders" /><span>Draw Thin Page Borders</span></label>
+          <label class="crop-check-row"><input type="checkbox" id="bkFlipBack" /><span>Flip Back Sides 180° (Short-Edge Print)</span></label>
+        </aside>
+      </div>
+      <div class="studio-footer">
+        <div class="studio-status" id="bkStatus">Choose a PDF file above.</div>
+        <button type="button" class="btn-primary-green" id="bkRunBtn">📖 Create Booklet PDF</button>
+      </div>
+    `;
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("bkStatus");
+    const PT_MM = 72 / 25.4;
+
+    function buildSpreads() {
+      const n = thumbs.length;
+      if (!n) return [];
+      const mode = el("bkMode").value;
+      const rtl = el("bkBind").value === "right";
+      const sides = el("bkSides").value;
+      let spreads = [];
+      if (mode === "saddle") {
+        const padded = Math.ceil(n / 4) * 4;
+        const pIdx = (num1) => (num1 >= 1 && num1 <= n) ? (num1 - 1) : -1;
+        for (let s = 0; s < padded / 4; s++) {
+          const frontL = pIdx(padded - 2 * s);
+          const frontR = pIdx(1 + 2 * s);
+          const backL = pIdx(2 + 2 * s);
+          const backR = pIdx(padded - 1 - 2 * s);
+          spreads.push({ label: `Sheet ${s + 1} Front`, isBack: false, a: rtl ? frontR : frontL, b: rtl ? frontL : frontR });
+          spreads.push({ label: `Sheet ${s + 1} Back`, isBack: true, a: rtl ? backR : backL, b: rtl ? backL : backR });
+        }
+      } else {
+        for (let i = 0; i < n; i += 2) {
+          const idxA = i, idxB = (i + 1 < n) ? i + 1 : -1;
+          spreads.push({ label: `Spread ${Math.floor(i / 2) + 1}`, isBack: false, a: rtl ? idxB : idxA, b: rtl ? idxA : idxB });
+        }
+      }
+      if (sides === "front") spreads = spreads.filter((sp) => !sp.isBack);
+      if (sides === "back") spreads = spreads.filter((sp) => sp.isBack);
+      return spreads;
+    }
+
+    function drawPreview() {
+      const spreads = buildSpreads();
+      if (!spreads.length) { el("bkCv").style.display = "none"; el("bkNavRow").style.display = "none"; el("bkPlaceholder").style.display = "block"; return; }
+      curSheet = Math.max(0, Math.min(spreads.length - 1, curSheet));
+      const sp = spreads[curSheet];
+      const flipVert = el("bkMode").value === "flip";
+      const [baseW, baseH] = PAGE_SIZES[el("bkSize").value] || PAGE_SIZES.A4;
+      const sw = flipVert ? Math.min(baseW, baseH) : Math.max(baseW, baseH);
+      const sh = flipVert ? Math.max(baseW, baseH) : Math.min(baseW, baseH);
+      const scale = Math.min(500 / sw, 420 / sh);
+      const cv = el("bkCv");
+      cv.width = Math.round(sw * scale);
+      cv.height = Math.round(sh * scale);
+      const c = cv.getContext("2d");
+      c.fillStyle = "#ffffff";
+      c.fillRect(0, 0, cv.width, cv.height);
+
+      const m = (Number(el("bkMargin").value) || 0) * PT_MM * scale;
+      const g = (Number(el("bkGutter").value) || 0) * PT_MM * scale;
+      const drawBorder = el("bkBorders").checked;
+      const drawSlot = (imgIdx, x, y, w, h) => {
+        if (imgIdx < 0) {
+          c.fillStyle = "#f8fafc";
+          c.fillRect(x, y, w, h);
+          c.fillStyle = "#94a3b8";
+          c.font = "bold 12px Arial";
+          c.textAlign = "center";
+          c.fillText("BLANK", x + w / 2, y + h / 2);
+        } else {
+          const im = thumbs[imgIdx];
+          const sc = Math.min(w / im.width, h / im.height);
+          const dw = im.width * sc, dh = im.height * sc;
+          c.drawImage(im, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+        }
+        if (drawBorder) {
+          c.strokeStyle = "#cbd5e1";
+          c.lineWidth = 1;
+          c.strokeRect(x, y, w, h);
+        }
+      };
+
+      c.save();
+      if (sp.isBack && el("bkFlipBack").checked) {
+        c.translate(cv.width / 2, cv.height / 2);
+        c.rotate(Math.PI);
+        c.translate(-cv.width / 2, -cv.height / 2);
+      }
+      if (flipVert) {
+        const ch = (cv.height - m * 2 - g) / 2;
+        const cw = cv.width - m * 2;
+        drawSlot(sp.a, m, m, cw, ch);
+        drawSlot(sp.b, m, m + ch + g, cw, ch);
+      } else {
+        const cw = (cv.width - m * 2 - g) / 2;
+        const ch = cv.height - m * 2;
+        drawSlot(sp.a, m, m, cw, ch);
+        drawSlot(sp.b, m + cw + g, m, cw, ch);
+      }
+      if (el("bkFoldLine").checked) {
+        c.strokeStyle = "rgba(37, 99, 235, 0.55)";
+        c.lineWidth = 1.5;
+        c.setLineDash([6, 4]);
+        c.beginPath();
+        if (flipVert) { c.moveTo(0, cv.height / 2); c.lineTo(cv.width, cv.height / 2); }
+        else { c.moveTo(cv.width / 2, 0); c.lineTo(cv.width / 2, cv.height); }
+        c.stroke();
+        c.setLineDash([]);
+      }
+      c.restore();
+
+      el("bkPlaceholder").style.display = "none";
+      cv.style.display = "block";
+      el("bkNavRow").style.display = "flex";
+      const lblA = sp.a >= 0 ? `P${sp.a + 1}` : "Blank";
+      const lblB = sp.b >= 0 ? `P${sp.b + 1}` : "Blank";
+      el("bkLbl").textContent = `${sp.label} (${curSheet + 1}/${spreads.length})`;
+      el("bkSpreadLabel").textContent = `${sp.label}: [ ${lblA} | ${lblB} ]`;
+      el("bkSheetCount").textContent = `${spreads.length} output sheet(s)`;
+    }
+
+    ["bkMode", "bkBind", "bkSize", "bkSides", "bkGutter", "bkMargin", "bkFoldLine", "bkBorders", "bkFlipBack"].forEach((id) => {
+      el(id).addEventListener("input", () => { curSheet = 0; drawPreview(); });
+      el(id).addEventListener("change", () => { curSheet = 0; drawPreview(); });
+    });
+    el("bkPrev").addEventListener("click", () => { curSheet--; drawPreview(); });
+    el("bkNext").addEventListener("click", () => { curSheet++; drawPreview(); });
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount"); if (rm) rm.innerHTML = "";
+      if (!files.length) { thumbs = []; pdfBytes = null; drawPreview(); return; }
+      try {
+        currentFile = files[0];
+        pdfBytes = await readBytes(currentFile);
+        const doc = await openPdfJs(pdfBytes);
+        thumbs = []; curSheet = 0;
+        for (let i = 1; i <= doc.numPages; i++) {
+          const c = document.createElement("canvas");
+          await renderPdfPage(doc, i, 0.55, c);
+          thumbs.push(c);
+        }
+        drawPreview();
+        setStatus(statusEl, `Loaded ${doc.numPages} page(s) → ${buildSpreads().length} printable booklet sheet(s).`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+
+    el("bkRunBtn").addEventListener("click", async () => {
+      if (!pdfBytes || !thumbs.length) { setStatus(statusEl, "Upload a PDF first.", "error"); return; }
+      try {
+        const spreads = buildSpreads();
+        const flipVert = el("bkMode").value === "flip";
+        const [baseW, baseH] = PAGE_SIZES[el("bkSize").value] || PAGE_SIZES.A4;
+        const sw = flipVert ? Math.min(baseW, baseH) : Math.max(baseW, baseH);
+        const sh = flipVert ? Math.max(baseW, baseH) : Math.min(baseW, baseH);
+        const m = (Number(el("bkMargin").value) || 0) * PT_MM;
+        const g = (Number(el("bkGutter").value) || 0) * PT_MM;
+        const drawFold = el("bkFoldLine").checked;
+        const drawBorder = el("bkBorders").checked;
+        const flipBack = el("bkFlipBack").checked;
+
+        const { PDFDocument, rgb, degrees } = ensurePdfLib();
+        const src = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+        const dst = await PDFDocument.create();
+        const embPages = await dst.embedPdf(src, src.getPageIndices());
+
+        spreads.forEach((sp) => {
+          const pg = dst.addPage([sw, sh]);
+          const drawOne = (idx, x, y, w, h) => {
+            if (idx >= 0 && embPages[idx]) {
+              const ep = embPages[idx];
+              const sc = Math.min(w / ep.width, h / ep.height);
+              const dw = ep.width * sc, dh = ep.height * sc;
+              pg.drawPage(ep, { x: x + (w - dw) / 2, y: y + (h - dh) / 2, width: dw, height: dh });
+            }
+            if (drawBorder) pg.drawRectangle({ x, y, width: w, height: h, borderWidth: 0.6, borderColor: rgb(0.75, 0.78, 0.84) });
+          };
+          if (flipVert) {
+            const ch = (sh - m * 2 - g) / 2, cw = sw - m * 2;
+            drawOne(sp.a, m, m + ch + g, cw, ch);
+            drawOne(sp.b, m, m, cw, ch);
+          } else {
+            const cw = (sw - m * 2 - g) / 2, ch = sh - m * 2;
+            drawOne(sp.a, m, m, cw, ch);
+            drawOne(sp.b, m + cw + g, m, cw, ch);
+          }
+          if (drawFold) {
+            const fc = rgb(0.5, 0.6, 0.85);
+            if (flipVert) pg.drawLine({ start: { x: 0, y: sh / 2 }, end: { x: sw, y: sh / 2 }, thickness: 0.6, dashArray: [4, 3], color: fc });
+            else pg.drawLine({ start: { x: sw / 2, y: 0 }, end: { x: sw / 2, y: sh }, thickness: 0.6, dashArray: [4, 3], color: fc });
+          }
+          if (sp.isBack && flipBack) pg.setRotation(degrees(180));
+        });
+        const out = await dst.save({ useObjectStreams: true });
+        downloadBytes(out, `${baseName(currentFile.name)}-booklet.pdf`);
+        setStatus(statusEl, `Booklet ready: ${spreads.length} sheet(s) (${fmtSize(out.length)}) — click Download below!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+  }
+
+  /* =====================================================================
+     5l. PDF TO GRAYSCALE STUDIO (Live Before/After Split Preview + Modes)
+     ===================================================================== */
+  function mountGrayscalePdf(tool, ctx) {
+    let currentFile = null, pdfBytes = null, jsDoc = null, pageCount = 1, curPage = 1;
+    const origCv = document.createElement("canvas");
+
+    ctx.body.innerHTML = `
+      <div class="crop-workspace">
+        <div class="crop-stage-card">
+          <div class="crop-stage-head">
+            <span>Live Before (Color) / After (Grayscale) Compare</span>
+            <strong id="gsModeLbl">Standard Balanced</strong>
+          </div>
+          <div class="crop-canvas-wrap" style="flex-direction:column">
+            <div class="live-preview-placeholder" id="gsPlaceholder">Upload a PDF above to preview live grayscale conversion with split compare slider.</div>
+            <div class="split-compare-wrap" id="gsWrap" style="display:none"><canvas id="gsCv"></canvas></div>
+            <input type="range" class="split-compare-range" id="gsSplit" min="0" max="100" value="50" style="display:none" title="Drag to compare Original vs Grayscale" />
+          </div>
+          <div class="crop-nav-row" id="gsNavRow" style="display:none">
+            <button type="button" class="tool-btn" id="gsPrev">◀ Prev</button>
+            <span class="ctrl-label" id="gsPageLbl" style="margin:0;min-width:90px">Page 1 / 1</span>
+            <button type="button" class="tool-btn" id="gsNext">Next ▶</button>
+          </div>
+        </div>
+
+        <aside class="crop-side-panel">
+          <div class="field-group" style="margin:0">
+            <label>Grayscale Style</label>
+            <select id="gsStyle" class="ctrl-select">
+              <option value="standard" selected>Standard Balanced Gray</option>
+              <option value="bw">Pure Black &amp; White (Crisp Text / Scan)</option>
+              <option value="high">High-Contrast Print</option>
+              <option value="inksaver">Ink-Saver Light (Less Toner)</option>
+              <option value="sepia">Warm Sepia Vintage</option>
+              <option value="soft">Soft Newspaper Gray</option>
+            </select>
+          </div>
+          <div class="crop-margin-item"><label><span>Brightness</span><strong id="gsBrV">0</strong></label><input id="gsBr" type="range" min="-60" max="60" value="0" /></div>
+          <div class="crop-margin-item"><label><span>Contrast</span><strong id="gsCtV">0</strong></label><input id="gsCt" type="range" min="-50" max="80" value="0" /></div>
+          <div class="crop-margin-item" id="gsThreshWrap" hidden><label><span>B&amp;W Threshold</span><strong id="gsThV">165</strong></label><input id="gsTh" type="range" min="80" max="230" value="165" /></div>
+          <div class="crop-margin-item"><label><span>Resolution (DPI)</span><strong id="gsDpiV">180</strong></label><input id="gsDpi" type="range" min="100" max="300" step="10" value="180" /></div>
+          <div class="crop-margin-item"><label><span>JPEG Quality</span><strong id="gsQV">88%</strong></label><input id="gsQ" type="range" min="50" max="98" value="88" /></div>
+          <button type="button" class="tool-btn" id="gsReset">↺ Reset Sliders</button>
+        </aside>
+      </div>
+      <div class="studio-footer">
+        <div class="studio-status" id="gsStatus">Choose a PDF file above.</div>
+        <button type="button" class="btn-primary-green" id="gsRunBtn">⚙️ Create Grayscale PDF</button>
+      </div>
+    `;
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("gsStatus");
+
+    function applyGrayFilter(canvas, opts) {
+      const cc = canvas.getContext("2d");
+      const idata = cc.getImageData(0, 0, canvas.width, canvas.height);
+      const d = idata.data;
+      const cf = Math.pow((100 + opts.contrast) / 100, 2);
+      for (let i = 0; i < d.length; i += 4) {
+        let g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        if (opts.style === "high") g = (g - 128) * 1.45 + 128;
+        else if (opts.style === "inksaver") g = g * 0.72 + 72;
+        else if (opts.style === "soft") g = g * 0.8 + 26;
+        g = (g - 128) * cf + 128 + opts.bright;
+        g = Math.max(0, Math.min(255, g));
+        if (opts.style === "bw") {
+          const bw = g >= opts.thresh ? 255 : 0;
+          d[i] = d[i + 1] = d[i + 2] = bw;
+        } else if (opts.style === "sepia") {
+          d[i] = Math.min(255, g * 1.07);
+          d[i + 1] = Math.min(255, g * 0.94);
+          d[i + 2] = Math.min(255, g * 0.74);
+        } else {
+          d[i] = d[i + 1] = d[i + 2] = g;
+        }
+      }
+      cc.putImageData(idata, 0, 0);
+    }
+
+    function getOpts() {
+      return {
+        style: el("gsStyle").value,
+        bright: Number(el("gsBr").value) || 0,
+        contrast: Number(el("gsCt").value) || 0,
+        thresh: Number(el("gsTh").value) || 165
+      };
+    }
+
+    function drawCompare() {
+      if (!jsDoc) return;
+      const opts = getOpts();
+      el("gsThreshWrap").hidden = opts.style !== "bw";
+      el("gsBrV").textContent = opts.bright;
+      el("gsCtV").textContent = opts.contrast;
+      el("gsThV").textContent = opts.thresh;
+      el("gsDpiV").textContent = el("gsDpi").value;
+      el("gsQV").textContent = el("gsQ").value + "%";
+      el("gsModeLbl").textContent = el("gsStyle").selectedOptions[0]?.textContent || opts.style;
+
+      const tmp = document.createElement("canvas");
+      tmp.width = origCv.width; tmp.height = origCv.height;
+      tmp.getContext("2d").drawImage(origCv, 0, 0);
+      applyGrayFilter(tmp, opts);
+
+      const cv = el("gsCv");
+      cv.width = origCv.width; cv.height = origCv.height;
+      const cc = cv.getContext("2d");
+      cc.drawImage(tmp, 0, 0);
+      const splitX = Math.round((Number(el("gsSplit").value) / 100) * cv.width);
+      if (splitX > 0) {
+        cc.save();
+        cc.beginPath();
+        cc.rect(0, 0, splitX, cv.height);
+        cc.clip();
+        cc.drawImage(origCv, 0, 0);
+        cc.restore();
+      }
+      if (splitX > 2 && splitX < cv.width - 2) {
+        cc.strokeStyle = "#2563eb";
+        cc.lineWidth = 2;
+        cc.beginPath();
+        cc.moveTo(splitX, 0); cc.lineTo(splitX, cv.height);
+        cc.stroke();
+      }
+    }
+
+    async function loadPage(p) {
+      if (!jsDoc) return;
+      curPage = Math.max(1, Math.min(pageCount, p));
+      await renderPdfPage(jsDoc, curPage, 0.85, origCv);
+      el("gsPlaceholder").style.display = "none";
+      el("gsWrap").style.display = "inline-block";
+      el("gsSplit").style.display = "block";
+      el("gsNavRow").style.display = "flex";
+      el("gsPageLbl").textContent = `Page ${curPage} / ${pageCount}`;
+      drawCompare();
+    }
+
+    ["gsStyle", "gsBr", "gsCt", "gsTh", "gsDpi", "gsQ", "gsSplit"].forEach((id) => {
+      el(id).addEventListener("input", drawCompare);
+      el(id).addEventListener("change", drawCompare);
+    });
+    el("gsReset").addEventListener("click", () => {
+      el("gsBr").value = 0; el("gsCt").value = 0; el("gsTh").value = 165; el("gsSplit").value = 50;
+      drawCompare();
+    });
+    el("gsPrev").addEventListener("click", () => loadPage(curPage - 1));
+    el("gsNext").addEventListener("click", () => loadPage(curPage + 1));
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount"); if (rm) rm.innerHTML = "";
+      if (!files.length) { jsDoc = null; el("gsWrap").style.display = "none"; el("gsSplit").style.display = "none"; el("gsNavRow").style.display = "none"; el("gsPlaceholder").style.display = "block"; return; }
+      try {
+        currentFile = files[0];
+        pdfBytes = await readBytes(currentFile);
+        jsDoc = await openPdfJs(pdfBytes);
+        pageCount = jsDoc.numPages;
+        await loadPage(1);
+        setStatus(statusEl, `Loaded ${pageCount} page(s). Drag slider under preview to compare Color vs Grayscale!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+
+    el("gsRunBtn").addEventListener("click", async () => {
+      if (!pdfBytes || !jsDoc) { setStatus(statusEl, "Upload a PDF first.", "error"); return; }
+      try {
+        const dpi = Number(el("gsDpi").value) || 180;
+        const qual = (Number(el("gsQ").value) || 88) / 100;
+        const opts = getOpts();
+        const scale = dpi / 72;
+        const { PDFDocument } = ensurePdfLib();
+        const dst = await PDFDocument.create();
+        for (let i = 1; i <= pageCount; i++) {
+          setStatus(statusEl, `Converting page ${i} / ${pageCount} to grayscale...`);
+          const c = document.createElement("canvas");
+          await renderPdfPage(jsDoc, i, scale, c);
+          applyGrayFilter(c, opts);
+          const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", qual));
+          const img = await dst.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+          const vp1 = (await jsDoc.getPage(i)).getViewport({ scale: 1 });
+          const pg = dst.addPage([vp1.width, vp1.height]);
+          pg.drawImage(img, { x: 0, y: 0, width: vp1.width, height: vp1.height });
+        }
+        const out = await dst.save({ useObjectStreams: true });
+        downloadBytes(out, `${baseName(currentFile.name)}-grayscale.pdf`);
+        setStatus(statusEl, `Grayscale PDF ready (${fmtSize(out.length)}) — click Download below!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+  }
+
+  /* =====================================================================
+     5m. INVERT PDF COLORS PRO STUDIO (Full Color Themes + Duotone + Hue)
+     ===================================================================== */
+  function mountInvertColorsPdf(tool, ctx) {
+    const THEMES = [
+      { id: "classic", name: "Classic Invert", bg: "#000000", fg: "#ffffff", mode: "invert" },
+      { id: "night", name: "Night Dark", bg: "#0b0f19", fg: "#e2e8f0", mode: "duotone" },
+      { id: "midnight", name: "Midnight Blue", bg: "#0f1e38", fg: "#dbeafe", mode: "duotone" },
+      { id: "amber", name: "Warm Amber", bg: "#1c1610", fg: "#fde68a", mode: "duotone" },
+      { id: "matrix", name: "Forest Green", bg: "#071a12", fg: "#86efac", mode: "duotone" },
+      { id: "sepiaDark", name: "Sepia Kindle", bg: "#261d15", fg: "#f3e5c9", mode: "duotone" },
+      { id: "purple", name: "Deep Purple", bg: "#1b102d", fg: "#e9d5ff", mode: "duotone" },
+      { id: "blueprint", name: "Blueprint", bg: "#0b3a75", fg: "#ffffff", mode: "duotone" },
+      { id: "solarized", name: "Solarized Dark", bg: "#002b36", fg: "#fdf6e3", mode: "duotone" },
+      { id: "crimson", name: "Ruby Dark", bg: "#260b10", fg: "#fecdd3", mode: "duotone" },
+      { id: "luma", name: "Smart Luma", bg: "#18181b", fg: "#fafafa", mode: "luma" },
+      { id: "custom", name: "Custom Color", bg: "#1e293b", fg: "#38bdf8", mode: "duotone" }
+    ];
+
+    let activeTheme = "classic";
+    let currentFile = null, pdfBytes = null, jsDoc = null, pageCount = 1, curPage = 1;
+    const origCv = document.createElement("canvas");
+
+    ctx.body.innerHTML = `
+      <div class="color-theme-grid" id="ivThemes">
+        ${THEMES.map((t) => `
+          <button type="button" class="color-theme-btn ${t.id === activeTheme ? "active" : ""}" data-iv-theme="${t.id}">
+            <span class="color-swatch-pair" style="background:${t.bg};color:${t.fg}">Aa</span>
+            <span>${t.name}</span>
+          </button>
+        `).join("")}
+      </div>
+
+      <div class="crop-workspace">
+        <div class="crop-stage-card">
+          <div class="crop-stage-head">
+            <span>Live Before / After Compare (drag slider below)</span>
+            <strong id="ivThemeLbl">Classic Invert</strong>
+          </div>
+          <div class="crop-canvas-wrap" style="flex-direction:column">
+            <div class="live-preview-placeholder" id="ivPlaceholder">Upload a PDF above to preview all color themes &amp; inversions live!</div>
+            <div class="split-compare-wrap" id="ivWrap" style="display:none"><canvas id="ivCv"></canvas></div>
+            <input type="range" class="split-compare-range" id="ivSplit" min="0" max="100" value="0" style="display:none" title="Drag to compare Original vs Colored" />
+          </div>
+          <div class="crop-nav-row" id="ivNavRow" style="display:none">
+            <button type="button" class="tool-btn" id="ivPrev">◀ Prev</button>
+            <span class="ctrl-label" id="ivPageLbl" style="margin:0;min-width:90px">Page 1 / 1</span>
+            <button type="button" class="tool-btn" id="ivNext">Next ▶</button>
+          </div>
+        </div>
+
+        <aside class="crop-side-panel">
+          <div class="crop-margins-grid">
+            <div class="field-group" style="margin:0"><label>Background Color</label><input id="ivBg" type="color" value="#000000" class="ctrl-color" style="width:100%;height:34px" /></div>
+            <div class="field-group" style="margin:0"><label>Text / Ink Color</label><input id="ivFg" type="color" value="#ffffff" class="ctrl-color" style="width:100%;height:34px" /></div>
+          </div>
+          <div class="field-group" style="margin:0">
+            <label>Color Transform Mode</label>
+            <select id="ivMode" class="ctrl-select">
+              <option value="invert" selected>Full Negative Invert (All RGB)</option>
+              <option value="duotone">Custom Duotone (Any BG + Text Color)</option>
+              <option value="luma">Smart Dark Mode (Flip Light/Dark, Keep Hues)</option>
+            </select>
+          </div>
+          <div class="crop-margin-item"><label><span>Hue Shift</span><strong id="ivHueV">0°</strong></label><input id="ivHue" type="range" min="0" max="360" value="0" /></div>
+          <div class="crop-margin-item"><label><span>Saturation</span><strong id="ivSatV">100%</strong></label><input id="ivSat" type="range" min="0" max="200" value="100" /></div>
+          <div class="crop-margin-item"><label><span>Brightness</span><strong id="ivBrV">0</strong></label><input id="ivBr" type="range" min="-60" max="60" value="0" /></div>
+          <div class="crop-margin-item"><label><span>Contrast</span><strong id="ivCtV">0</strong></label><input id="ivCt" type="range" min="-40" max="80" value="0" /></div>
+          <div class="crop-margin-item"><label><span>Effect Intensity</span><strong id="ivMixV">100%</strong></label><input id="ivMix" type="range" min="10" max="100" value="100" /></div>
+          <div class="crop-margins-grid">
+            <div class="crop-margin-item"><label>DPI</label><input id="ivDpi" type="number" min="96" max="300" value="180" /></div>
+            <div class="crop-margin-item"><label>Quality %</label><input id="ivQ" type="number" min="50" max="98" value="88" /></div>
+          </div>
+          <button type="button" class="tool-btn" id="ivReset">↺ Reset Adjustments</button>
+        </aside>
+      </div>
+      <div class="studio-footer">
+        <div class="studio-status" id="ivStatus">Choose a PDF file above.</div>
+        <button type="button" class="btn-primary-green" id="ivRunBtn">🎨 Create Color-Inverted PDF</button>
+      </div>
+    `;
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("ivStatus");
+
+    function hex255(h) {
+      const rgb = hexToRgb01(h);
+      return [rgb.r * 255, rgb.g * 255, rgb.b * 255];
+    }
+
+    function applyColorTransform(srcCv, dstCv) {
+      dstCv.width = srcCv.width; dstCv.height = srcCv.height;
+      const mode = el("ivMode").value;
+      const [brR, brG, brB] = hex255(el("ivBg").value);
+      const [frR, frG, frB] = hex255(el("ivFg").value);
+      const hue = Number(el("ivHue").value) || 0;
+      const sat = (Number(el("ivSat").value) || 100) / 100;
+      const bright = Number(el("ivBr").value) || 0;
+      const contrast = Number(el("ivCt").value) || 0;
+      const mix = Math.max(0.1, Math.min(1, (Number(el("ivMix").value) || 100) / 100));
+      const cf = Math.pow((100 + contrast) / 100, 2);
+
+      // Apply Hue & Saturation via fast native canvas filter first when needed
+      const dctx = dstCv.getContext("2d");
+      dctx.filter = (hue || sat !== 1) ? `hue-rotate(${hue}deg) saturate(${sat})` : "none";
+      dctx.drawImage(srcCv, 0, 0);
+      dctx.filter = "none";
+
+      const oData = srcCv.getContext("2d").getImageData(0, 0, srcCv.width, srcCv.height).data;
+      const idata = dctx.getImageData(0, 0, dstCv.width, dstCv.height);
+      const d = idata.data;
+      for (let i = 0; i < d.length; i += 4) {
+        let r = d[i], g = d[i + 1], b = d[i + 2];
+        if (mode === "invert") {
+          r = 255 - r; g = 255 - g; b = 255 - b;
+        } else if (mode === "duotone") {
+          const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+          const ink = 1 - lum; // dark text -> fg color, white page -> bg color
+          r = brR + (frR - brR) * ink;
+          g = brG + (frG - brG) * ink;
+          b = brB + (frB - brB) * ink;
+        } else {
+          // Smart luma invert: flip luminance while preserving color hue/saturation
+          const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+          const l = (mx + mn) / 2;
+          const delta = 255 - 2 * l;
+          r = r + delta; g = g + delta; b = b + delta;
+        }
+        r = (r - 128) * cf + 128 + bright;
+        g = (g - 128) * cf + 128 + bright;
+        b = (b - 128) * cf + 128 + bright;
+        d[i] = Math.max(0, Math.min(255, oData[i] * (1 - mix) + r * mix));
+        d[i + 1] = Math.max(0, Math.min(255, oData[i + 1] * (1 - mix) + g * mix));
+        d[i + 2] = Math.max(0, Math.min(255, oData[i + 2] * (1 - mix) + b * mix));
+      }
+      dctx.putImageData(idata, 0, 0);
+    }
+
+    function drawCompare() {
+      el("ivHueV").textContent = el("ivHue").value + "°";
+      el("ivSatV").textContent = el("ivSat").value + "%";
+      el("ivBrV").textContent = el("ivBr").value;
+      el("ivCtV").textContent = el("ivCt").value;
+      el("ivMixV").textContent = el("ivMix").value + "%";
+      if (!jsDoc) return;
+
+      const tmp = document.createElement("canvas");
+      applyColorTransform(origCv, tmp);
+      const cv = el("ivCv");
+      cv.width = origCv.width; cv.height = origCv.height;
+      const cc = cv.getContext("2d");
+      cc.drawImage(tmp, 0, 0);
+      const splitX = Math.round((Number(el("ivSplit").value) / 100) * cv.width);
+      if (splitX > 0) {
+        cc.save();
+        cc.beginPath(); cc.rect(0, 0, splitX, cv.height); cc.clip();
+        cc.drawImage(origCv, 0, 0);
+        cc.restore();
+      }
+      if (splitX > 2 && splitX < cv.width - 2) {
+        cc.strokeStyle = "#2563eb"; cc.lineWidth = 2;
+        cc.beginPath(); cc.moveTo(splitX, 0); cc.lineTo(splitX, cv.height); cc.stroke();
+      }
+    }
+
+    async function loadPage(p) {
+      if (!jsDoc) return;
+      curPage = Math.max(1, Math.min(pageCount, p));
+      await renderPdfPage(jsDoc, curPage, 0.85, origCv);
+      el("ivPlaceholder").style.display = "none";
+      el("ivWrap").style.display = "inline-block";
+      el("ivSplit").style.display = "block";
+      el("ivNavRow").style.display = "flex";
+      el("ivPageLbl").textContent = `Page ${curPage} / ${pageCount}`;
+      drawCompare();
+    }
+
+    ctx.body.querySelectorAll("[data-iv-theme]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const t = THEMES.find((x) => x.id === btn.dataset.ivTheme);
+        if (!t) return;
+        activeTheme = t.id;
+        ctx.body.querySelectorAll("[data-iv-theme]").forEach((b) => b.classList.toggle("active", b === btn));
+        el("ivBg").value = t.bg;
+        el("ivFg").value = t.fg;
+        el("ivMode").value = t.mode;
+        el("ivThemeLbl").textContent = t.name;
+        drawCompare();
+      });
+    });
+
+    ["ivBg", "ivFg", "ivMode"].forEach((id) => {
+      el(id).addEventListener("input", () => {
+        if (id !== "ivMode") {
+          el("ivMode").value = "duotone";
+          el("ivThemeLbl").textContent = "Custom Color";
+        }
+        drawCompare();
+      });
+      el(id).addEventListener("change", drawCompare);
+    });
+    ["ivHue", "ivSat", "ivBr", "ivCt", "ivMix", "ivSplit"].forEach((id) => el(id).addEventListener("input", drawCompare));
+    el("ivReset").addEventListener("click", () => {
+      el("ivHue").value = 0; el("ivSat").value = 100; el("ivBr").value = 0; el("ivCt").value = 0; el("ivMix").value = 100; el("ivSplit").value = 0;
+      drawCompare();
+    });
+    el("ivPrev").addEventListener("click", () => loadPage(curPage - 1));
+    el("ivNext").addEventListener("click", () => loadPage(curPage + 1));
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount"); if (rm) rm.innerHTML = "";
+      if (!files.length) { jsDoc = null; el("ivWrap").style.display = "none"; el("ivSplit").style.display = "none"; el("ivNavRow").style.display = "none"; el("ivPlaceholder").style.display = "block"; return; }
+      try {
+        currentFile = files[0];
+        pdfBytes = await readBytes(currentFile);
+        jsDoc = await openPdfJs(pdfBytes);
+        pageCount = jsDoc.numPages;
+        await loadPage(1);
+        setStatus(statusEl, `Loaded ${pageCount} page(s). Pick any color theme or customize BG/Text color live!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+
+    el("ivRunBtn").addEventListener("click", async () => {
+      if (!pdfBytes || !jsDoc) { setStatus(statusEl, "Upload a PDF first.", "error"); return; }
+      try {
+        const dpi = Math.max(96, Math.min(300, Number(el("ivDpi").value) || 180));
+        const qual = Math.max(0.5, Math.min(0.98, (Number(el("ivQ").value) || 88) / 100));
+        const scale = dpi / 72;
+        const { PDFDocument } = ensurePdfLib();
+        const dst = await PDFDocument.create();
+        for (let i = 1; i <= pageCount; i++) {
+          setStatus(statusEl, `Applying color theme to page ${i} / ${pageCount}...`);
+          const sc = document.createElement("canvas");
+          const dc = document.createElement("canvas");
+          await renderPdfPage(jsDoc, i, scale, sc);
+          applyColorTransform(sc, dc);
+          const blob = await new Promise((res) => dc.toBlob(res, "image/jpeg", qual));
+          const img = await dst.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+          const vp1 = (await jsDoc.getPage(i)).getViewport({ scale: 1 });
+          const pg = dst.addPage([vp1.width, vp1.height]);
+          pg.drawImage(img, { x: 0, y: 0, width: vp1.width, height: vp1.height });
+        }
+        const out = await dst.save({ useObjectStreams: true });
+        downloadBytes(out, `${baseName(currentFile.name)}-${activeTheme}.pdf`);
+        setStatus(statusEl, `Color PDF ready (${fmtSize(out.length)}) — click Download below!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+  }
+
+  /* =====================================================================
+     5n. REPAIR PDF STUDIO (Live Diagnostics + Structural/Visual Recovery)
+     ===================================================================== */
+  function mountRepairPdf(tool, ctx) {
+    let currentFile = null, pdfBytes = null, jsDoc = null, pageCount = 0;
+
+    ctx.body.innerHTML = `
+      <div class="crop-workspace">
+        <div class="crop-stage-card">
+          <div class="crop-stage-head">
+            <span>Live Diagnostic Health Report</span>
+            <strong id="rxHealth">—</strong>
+          </div>
+          <div class="diag-list" id="rxDiag">
+            <div class="live-preview-placeholder">Upload a PDF above to run a full local health diagnostic.</div>
+          </div>
+          <div style="margin-top:10px;display:flex;justify-content:center">
+            <canvas id="rxCv" style="max-width:220px;display:none;border:1px solid var(--border);border-radius:6px;background:#fff"></canvas>
+          </div>
+          <div class="diag-log" id="rxLog" hidden></div>
+        </div>
+
+        <aside class="crop-side-panel">
+          <div class="field-group" style="margin:0">
+            <label>Repair Strategy</label>
+            <select id="rxMode" class="ctrl-select">
+              <option value="smart" selected>Smart Rebuild (Lossless — fixes xref &amp; tables)</option>
+              <option value="clean">Deep Clean (Rebuild + Strip Broken Annots)</option>
+              <option value="visual">Visual Recovery (Rasterize Damaged Pages)</option>
+            </select>
+          </div>
+          <div class="field-group" id="rxDpiWrap" hidden style="margin:0">
+            <label>Recovery DPI</label>
+            <select id="rxDpi" class="ctrl-select">
+              <option value="150">150 DPI (Standard / Fast)</option>
+              <option value="200" selected>200 DPI (Sharp / Recommended)</option>
+              <option value="300">300 DPI (High Resolution)</option>
+            </select>
+          </div>
+          <label class="crop-check-row"><input type="checkbox" id="rxFixMeta" checked /><span>Fix missing / corrupt metadata fields</span></label>
+          <div class="sum-ai-note" style="margin:0">
+            <strong>How it works:</strong> Runs completely in your browser. If lossless structural rebuild fails on a heavily damaged PDF, it automatically falls back to visual page recovery.
+          </div>
+        </aside>
+      </div>
+      <div class="studio-footer">
+        <div class="studio-status" id="rxStatus">Choose a PDF file above.</div>
+        <button type="button" class="btn-primary-green" id="rxRunBtn">🛠️ Repair &amp; Create PDF</button>
+      </div>
+    `;
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("rxStatus");
+    const logEl = el("rxLog");
+
+    function addLog(msg) {
+      logEl.hidden = false;
+      logEl.textContent += (logEl.textContent ? "\n" : "") + msg;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    el("rxMode").addEventListener("change", () => {
+      el("rxDpiWrap").hidden = el("rxMode").value !== "visual";
+    });
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount"); if (rm) rm.innerHTML = "";
+      logEl.textContent = ""; logEl.hidden = true;
+      el("rxCv").style.display = "none";
+      if (!files.length) { pdfBytes = null; jsDoc = null; el("rxDiag").innerHTML = `<div class="live-preview-placeholder">Upload a PDF above to run a full local health diagnostic.</div>`; return; }
+      currentFile = files[0];
+      pdfBytes = await readBytes(currentFile);
+      const checks = [];
+      let headerStr = "";
+      try { headerStr = new TextDecoder("latin1").decode(pdfBytes.slice(0, 12)); } catch (_) {}
+      const hasHeader = /^%PDF-\d\.\d/.test(headerStr);
+      checks.push(["PDF Header", hasHeader ? headerStr.match(/%PDF-\d\.\d/)[0] : "Missing/Offset", hasHeader ? "ok" : "warn"]);
+
+      let libOk = false, formFields = 0, annotCnt = 0;
+      try {
+        const { PDFDocument, PDFName } = ensurePdfLib();
+        const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+        pageCount = doc.getPageCount();
+        libOk = true;
+        try { formFields = doc.getForm().getFields().length; } catch (_) {}
+        doc.getPages().forEach((pg) => {
+          try { const a = pg.node.lookupMaybe(PDFName.of("Annots")); if (a && typeof a.size === "function") annotCnt += a.size(); } catch (_) {}
+        });
+        checks.push(["Structure Parse (pdf-lib)", `Valid (${pageCount} pages)`, "ok"]);
+        checks.push(["Metadata", doc.getTitle() ? `Title: ${doc.getTitle().slice(0, 24)}` : "Empty / No Title", doc.getTitle() ? "ok" : "warn"]);
+        checks.push(["Forms / Annotations", `${formFields} fields • ${annotCnt} annots`, "ok"]);
+      } catch (err) {
+        checks.push(["Structure Parse (pdf-lib)", "Damaged — Recovery Recommended", "bad"]);
+      }
+
+      let renderOk = false;
+      try {
+        jsDoc = await openPdfJs(pdfBytes);
+        pageCount = jsDoc.numPages;
+        await renderPdfPage(jsDoc, 1, 0.35, el("rxCv"));
+        el("rxCv").style.display = "block";
+        renderOk = true;
+        checks.push(["Visual Render (pdf.js)", `OK (${jsDoc.numPages} pages readable)`, "ok"]);
+      } catch (err) {
+        jsDoc = null;
+        checks.push(["Visual Render (pdf.js)", "Failed to render page 1", "bad"]);
+      }
+      checks.push(["File Size", fmtSize(pdfBytes.length), pdfBytes.length > 0 ? "ok" : "bad"]);
+
+      el("rxDiag").innerHTML = checks.map(([lbl, val, cls]) => `<div class="diag-row"><strong>${esc(lbl)}</strong><span class="diag-${cls}">${esc(val)}</span></div>`).join("");
+      el("rxHealth").textContent = (libOk && renderOk && hasHeader) ? "Healthy (Can Rebuild)" : renderOk ? "Needs Repair (Recoverable)" : "Severely Damaged";
+      setStatus(statusEl, "Diagnostic complete! Choose a Repair Strategy and click Repair.", renderOk ? "success" : "error");
+    });
+
+    el("rxRunBtn").addEventListener("click", async () => {
+      if (!pdfBytes) { setStatus(statusEl, "Upload a PDF file first.", "error"); return; }
+      logEl.textContent = ""; logEl.hidden = false;
+      const mode = el("rxMode").value;
+      const fixMeta = el("rxFixMeta").checked;
+      const { PDFDocument, PDFName } = ensurePdfLib();
+      let out = null;
+
+      try {
+        if (mode !== "visual") {
+          try {
+            addLog("• Loading PDF structure (ignoreEncryption: true)...");
+            const src = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+            const dst = await PDFDocument.create();
+            addLog(`• Rebuilding ${src.getPageCount()} page(s) into fresh xref table...`);
+            const copied = await dst.copyPages(src, src.getPageIndices());
+            copied.forEach((p) => {
+              if (mode === "clean") { try { p.node.delete(PDFName.of("Annots")); } catch (_) {} }
+              dst.addPage(p);
+            });
+            if (fixMeta) {
+              dst.setTitle(src.getTitle() || baseName(currentFile.name));
+              dst.setProducer("PDFFoxTools Repair Studio");
+              dst.setModificationDate(new Date());
+            }
+            out = await dst.save({ useObjectStreams: true });
+            addLog(`✓ Lossless rebuild complete: ${fmtSize(out.length)}`);
+          } catch (e1) {
+            addLog(`! Structural rebuild failed (${e1.message}). Switching to Visual Recovery...`);
+          }
+        }
+        if (!out) {
+          if (!jsDoc) jsDoc = await openPdfJs(pdfBytes);
+          const dpi = Number(el("rxDpi").value) || 200;
+          const scale = dpi / 72;
+          const dst = await PDFDocument.create();
+          for (let i = 1; i <= jsDoc.numPages; i++) {
+            addLog(`• Visually recovering page ${i} / ${jsDoc.numPages} (${dpi} DPI)...`);
+            const c = document.createElement("canvas");
+            await renderPdfPage(jsDoc, i, scale, c);
+            const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.92));
+            const img = await dst.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+            const vp1 = (await jsDoc.getPage(i)).getViewport({ scale: 1 });
+            const pg = dst.addPage([vp1.width, vp1.height]);
+            pg.drawImage(img, { x: 0, y: 0, width: vp1.width, height: vp1.height });
+          }
+          if (fixMeta) {
+            dst.setTitle(baseName(currentFile.name));
+            dst.setProducer("PDFFoxTools Visual Recovery");
+            dst.setModificationDate(new Date());
+          }
+          out = await dst.save({ useObjectStreams: true });
+          addLog(`✓ Visual recovery complete: ${fmtSize(out.length)}`);
+        }
+        downloadBytes(out, `${baseName(currentFile.name)}-repaired.pdf`);
+        setStatus(statusEl, `Repaired PDF ready (${fmtSize(out.length)}) — click Download below!`, "success");
+      } catch (err) {
+        addLog(`✗ Repair failed: ${err.message}`);
+        setStatus(statusEl, err.message || "Could not repair this PDF.", "error");
+      }
+    });
+  }
+
+  /* =====================================================================
      6. WATERMARK / PAGE NUMBERS / HEADER & FOOTER
      ===================================================================== */
   function mountOverlayTextTool(tool, ctx) {
@@ -8537,11 +9911,18 @@
       if (id === "insert-blank-page") return mountInsertBlankPage(tool, ctx);
       if (id === "flatten-pdf") return mountFlattenPdf(tool, ctx);
       if (id === "pdf-forms") return mountFillForms(tool, ctx);
-      if (id === "merge-pdf" || id === "alternate-mix-pdfs") return mountMerge(tool, ctx);
+      if (id === "duplicate-pdf-pages") return mountDuplicatePdf(tool, ctx);
+      if (id === "reverse-pdf-order") return mountReversePdf(tool, ctx);
+      if (id === "create-booklet") return mountBookletPdf(tool, ctx);
+      if (id === "alternate-mix-pdfs") return mountAlternateMix(tool, ctx);
+      if (id === "grayscale-pdf") return mountGrayscalePdf(tool, ctx);
+      if (id === "invert-pdf-colors") return mountInvertColorsPdf(tool, ctx);
+      if (id === "repair-pdf") return mountRepairPdf(tool, ctx);
+      if (id === "merge-pdf") return mountMerge(tool, ctx);
       if (id === "split-pdf" || id === "split-every-page") return mountSplit(tool, ctx);
       if (["remove-pdf-pages", "extract-pdf-pages", "rearrange-pdf-pages", "organize-pdf", "assemble-pdf"].includes(id)) return mountPageOrganizer(tool, ctx);
       if (["add-watermark", "add-page-numbers", "add-header-footer"].includes(id)) return mountOverlayTextTool(tool, ctx);
-      if (["compress-pdf", "grayscale-pdf", "invert-pdf-colors", "web-optimize-pdf", "protect-pdf"].includes(id)) return mountRasterPdf(tool, ctx);
+      if (["compress-pdf", "web-optimize-pdf", "protect-pdf"].includes(id)) return mountRasterPdf(tool, ctx);
       if (id === "sign-pdf") return mountSignPdf(tool, ctx);
       if (id === "redact-pdf") return mountRedact(tool, ctx);
       if (["create-invoice", "create-invoice-simple", "create-e-invoice"].includes(id)) return mountInvoice(tool, ctx);
