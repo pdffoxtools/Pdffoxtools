@@ -708,6 +708,13 @@
           <label>Pages per Split File (N)</label>
           <input type="number" id="spEveryN" class="ctrl-input" min="1" max="500" value="2" />
         </div>
+        <div class="field-group" id="spPrefixGroup" ${!isEvery ? 'style="display:none"' : ""}>
+          <label>Filename Prefix &amp; Numbering</label>
+          <div style="display:flex;gap:6px;align-items:center">
+            <input type="text" id="spPrefix" class="ctrl-input" placeholder="{name}-page" style="flex:1;min-width:0" />
+            <label class="crop-check-row" style="white-space:nowrap"><input type="checkbox" id="spZeroPad" checked /><span>01, 02…</span></label>
+          </div>
+        </div>
       </div>
 
       <div class="studio-toolbar" id="spToolbar">
@@ -737,6 +744,9 @@
     const modeEl = ctx.body.querySelector("#spMode");
     const rangeGroup = ctx.body.querySelector("#spRangeGroup");
     const fixedGroup = ctx.body.querySelector("#spFixedGroup");
+    const prefixGroup = ctx.body.querySelector("#spPrefixGroup");
+    const prefixInput = ctx.body.querySelector("#spPrefix");
+    const zeroPadInput = ctx.body.querySelector("#spZeroPad");
     const rangesInput = ctx.body.querySelector("#spRanges");
     const everyNInput = ctx.body.querySelector("#spEveryN");
     const summaryEl = ctx.body.querySelector("#spSummary");
@@ -773,7 +783,10 @@
     function buildSplitGroups() {
       const mode = modeEl.value;
       if (!pages.length) return [];
-      if (mode === "every") return pages.map((p) => [p]);
+      if (mode === "every") {
+        const picked = pages.filter((p) => p.selected);
+        return picked.map((p) => [p]);
+      }
       if (mode === "fixed") {
         const n = Math.max(1, Number(everyNInput.value) || 2);
         const out = [];
@@ -801,10 +814,18 @@
       return `p${nums[0]}–${nums[nums.length - 1]} (${nums.length}pg)`;
     }
 
+    function formatSinglePageName(origPageNum, totalCount) {
+      const rawPref = (prefixInput?.value || "").trim() || `${baseName(currentFile?.name || "document")}-page`;
+      const padLen = zeroPadInput?.checked ? Math.max(2, String(totalCount).length) : 1;
+      const numStr = String(origPageNum).padStart(padLen, "0");
+      return `${rawPref}-${numStr}.pdf`;
+    }
+
     function updateModeUI() {
       const mode = modeEl.value;
       rangeGroup.style.display = mode === "range" ? "flex" : "none";
       fixedGroup.style.display = mode === "fixed" ? "flex" : "none";
+      if (prefixGroup) prefixGroup.style.display = mode === "every" ? "flex" : "none";
       runBtn.textContent = mode === "range" ? "✂ Split Selected PDF (Lossless)" : "📦 Split & Export ZIP (Lossless)";
       renderGrid();
     }
@@ -828,6 +849,8 @@
         ? "Click the <strong>✂ Cut</strong> button after any page to split there."
         : mode === "range"
         ? "Click any page card to select/deselect it for extraction."
+        : mode === "every"
+        ? `Click a page to include/skip, or click <strong>⬇</strong> to save a single page. Example: <code>${esc(formatSinglePageName(1, pages.length))}</code>`
         : "Original vector text &amp; print sharpness preserved (100% lossless).";
       summaryEl.innerHTML = `<div><strong>Output: ${groups.length} PDF file(s)</strong>${rotNote} — ${hint}</div><div class="split-parts-row">${badges}${more}</div>`;
     }
@@ -861,10 +884,15 @@
           (mode === "fixed" && (idx + 1) % fixedN === 0) ||
           (mode === "cuts" && cuts.has(idx))
         );
-        const selCls = mode === "range" ? (p.selected ? "selected" : "split-dim") : `split-grp-${groupIdxOf[idx] % 4}`;
+        const selCls = (mode === "range" || mode === "every") ? (p.selected ? "selected" : "split-dim") : `split-grp-${groupIdxOf[idx] % 4}`;
+        const badgeText = mode === "range"
+          ? (p.selected ? "✓ Extract" : "Skip")
+          : mode === "every"
+          ? (p.selected ? formatSinglePageName(p.origIdx + 1, pages.length).slice(-14) : "Skipped")
+          : `Part ${groupIdxOf[idx] + 1}`;
         return `
           <div class="thumb-card split-card ${selCls}" data-pos="${idx}">
-            <div class="split-card-badge">${mode === "range" ? (p.selected ? "✓ Extract" : "Skip") : `Part ${groupIdxOf[idx] + 1}`}</div>
+            <div class="split-card-badge">${esc(badgeText)}</div>
             <div class="split-thumb-wrap" data-pick="${idx}" title="Click to toggle page ${p.origIdx + 1}">
               <img src="${p.dataUrl}" alt="Page ${p.origIdx + 1}" style="transform:rotate(${p.rot}deg)" />
             </div>
@@ -872,6 +900,7 @@
             <div class="thumb-actions">
               <button type="button" class="icon-mini-btn" data-act="rotL" data-pos="${idx}" title="Rotate Left 90°">↺</button>
               <button type="button" class="icon-mini-btn" data-act="rotR" data-pos="${idx}" title="Rotate Right 90°">↻</button>
+              ${mode === "every" ? `<button type="button" class="icon-mini-btn" data-act="dlOne" data-pos="${idx}" title="Save just this page as PDF">⬇</button>` : ""}
               ${mode === "cuts" && idx < pages.length - 1 ? `<button type="button" class="icon-mini-btn ${isCutAfter ? "split-cut-active" : ""}" data-act="cut" data-pos="${idx}" title="Split right after this page">✂</button>` : ""}
             </div>
             ${isCutAfter ? `<div class="split-cut-indicator" aria-hidden="true">✂ SPLIT HERE</div>` : ""}
@@ -879,20 +908,20 @@
         `;
       }).join("");
 
-      if (mode === "range") {
+      if (mode === "range" || mode === "every") {
         gridEl.querySelectorAll("[data-pick]").forEach((el) => {
           el.style.cursor = "pointer";
           el.addEventListener("click", () => {
             const i = Number(el.dataset.pick);
             pages[i].selected = !pages[i].selected;
-            syncRangeInputFromSelection();
+            if (mode === "range") syncRangeInputFromSelection();
             renderGrid();
           });
         });
       }
 
       gridEl.querySelectorAll("button[data-act]").forEach((btn) => {
-        btn.addEventListener("click", (e) => {
+        btn.addEventListener("click", async (e) => {
           e.stopPropagation();
           const i = Number(btn.dataset.pos);
           const act = btn.dataset.act;
@@ -901,6 +930,19 @@
           if (act === "cut") {
             if (cuts.has(i)) cuts.delete(i);
             else cuts.add(i);
+          }
+          if (act === "dlOne" && pdfBytes) {
+            try {
+              const { PDFDocument, degrees } = ensurePdfLib();
+              const src = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+              const sub = await PDFDocument.create();
+              const [p] = await sub.copyPages(src, [pages[i].origIdx]);
+              if (pages[i].rot) p.setRotation(degrees(((p.getRotation().angle || 0) + pages[i].rot) % 360));
+              sub.addPage(p);
+              downloadBytes(await sub.save({ useObjectStreams: true }), formatSinglePageName(pages[i].origIdx + 1, pages.length));
+              setStatus(statusEl, `Single page PDF ready: ${formatSinglePageName(pages[i].origIdx + 1, pages.length)}`, "success");
+            } catch (err) { setStatus(statusEl, err.message, "error"); }
+            return;
           }
           renderGrid();
         });
@@ -916,6 +958,8 @@
       renderGrid();
     });
     everyNInput.addEventListener("input", () => renderGrid());
+    if (prefixInput) prefixInput.addEventListener("input", () => renderGrid());
+    if (zeroPadInput) zeroPadInput.addEventListener("change", () => renderGrid());
 
     ctx.body.querySelector("#spRotAllL").addEventListener("click", () => {
       pages.forEach((p) => { p.rot = (p.rot + 270) % 360; });
@@ -965,8 +1009,9 @@
         for (let i = 1; i <= doc.numPages; i++) {
           const c = document.createElement("canvas");
           await renderPdfPage(doc, i, 0.38, c);
-          pages.push({ origIdx: i - 1, dataUrl: c.toDataURL("image/jpeg", 0.8), rot: 0, selected: i <= defaultCount });
+          pages.push({ origIdx: i - 1, dataUrl: c.toDataURL("image/jpeg", 0.8), rot: 0, selected: isEvery ? true : (i <= defaultCount) });
         }
+        if (prefixInput && !prefixInput.value.trim()) prefixInput.value = `${baseName(currentFile.name)}-page`;
         // Default cut right after page 1 (or halfway) so users immediately see how cuts work
         if (doc.numPages >= 2) cuts.add(Math.floor(doc.numPages / 2) - 1);
         syncRangeInputFromSelection();
@@ -1014,7 +1059,7 @@
             sub.addPage(p);
           }
           const fname = grp.length === 1
-            ? `${baseName(currentFile.name)}-page-${grp[0].origIdx + 1}.pdf`
+            ? (modeEl.value === "every" ? formatSinglePageName(grp[0].origIdx + 1, pages.length) : `${baseName(currentFile.name)}-page-${grp[0].origIdx + 1}.pdf`)
             : `${baseName(currentFile.name)}-part-${gIdx + 1}-p${grp[0].origIdx + 1}-to-p${grp[grp.length - 1].origIdx + 1}.pdf`;
           zip.file(fname, await sub.save({ useObjectStreams: true }));
         }
@@ -1032,114 +1077,364 @@
      ===================================================================== */
   function mountPageOrganizer(tool, ctx) {
     const mode = tool.id; // remove-pdf-pages | extract-pdf-pages | rearrange-pdf-pages | organize-pdf | assemble-pdf
+    const isRemove = mode === "remove-pdf-pages";
+    const isExtract = mode === "extract-pdf-pages";
     const isFullOrg = ["rearrange-pdf-pages", "organize-pdf", "assemble-pdf"].includes(mode);
+    const btnLabels = {
+      "remove-pdf-pages": "🗑️ Create Cleaned PDF",
+      "extract-pdf-pages": "📤 Extract Selected Pages",
+      "rearrange-pdf-pages": "🔀 Create Rearranged PDF",
+      "organize-pdf": "⚙️ Create Organized PDF",
+      "assemble-pdf": "⚙️ Create Assembled PDF"
+    };
+
     ctx.body.innerHTML = `
-      <div class="studio-toolbar" id="orgBar" style="margin-bottom:8px">
-        ${isFullOrg ? `
-          <button type="button" class="tool-btn" id="orgRevAll">⇄ Reverse All</button>
-          <button type="button" class="tool-btn" id="orgRotAll">↻ Rotate All 90°</button>
-        ` : `
-          <button type="button" class="tool-btn" id="orgSelAll">✓ Select All</button>
-          <button type="button" class="tool-btn" id="orgSelNone">Clear Selection</button>
-        `}
+      <div class="crop-toolbar">
+        <div class="studio-toolbar" style="margin:0;gap:5px">
+          ${isFullOrg ? `
+            <button type="button" class="tool-btn" id="orgRevAll">⇄ Reverse</button>
+            <button type="button" class="tool-btn" id="orgOddFirst">Odd First</button>
+            <button type="button" class="tool-btn" id="orgEvenFirst">Even First</button>
+            <button type="button" class="tool-btn" id="orgSortReset">↺ Reset Order</button>
+            <button type="button" class="tool-btn" id="orgRotAllL">↺ Rot All L</button>
+            <button type="button" class="tool-btn" id="orgRotAll">↻ Rot All R</button>
+            <button type="button" class="tool-btn" id="orgAddBlank">+ Blank Page</button>
+            <button type="button" class="tool-btn" id="orgAddPdfBtn">+ Add PDF</button>
+            <input type="file" id="orgAddPdfInput" accept=".pdf,application/pdf" multiple class="file-input-hidden" />
+          ` : `
+            <button type="button" class="tool-btn" id="orgSelAll">✓ Select All</button>
+            <button type="button" class="tool-btn" id="orgSelNone">Clear</button>
+            <button type="button" class="tool-btn" id="orgSelOdd">Odd</button>
+            <button type="button" class="tool-btn" id="orgSelEven">Even</button>
+            <button type="button" class="tool-btn" id="orgInvert">⇄ Invert</button>
+            <button type="button" class="tool-btn" id="orgPrevFinal">👁 Preview Final Output</button>
+          `}
+          <button type="button" class="tool-btn" id="orgUndo" disabled>↶ Undo</button>
+        </div>
+        <label class="org-zoom-row">Zoom <input type="range" id="orgZoom" min="110" max="230" step="10" value="138" /></label>
       </div>
-      <p class="studio-subtitle" style="margin-bottom:10px">
-        ${mode === "remove-pdf-pages"
-          ? "Click pages you want to remove (highlighted red), then click Create Updated PDF."
-          : mode === "extract-pdf-pages"
-          ? "Click pages you want to keep (highlighted blue), then click Create Updated PDF."
-          : "Use ◀ / ▶ to reorder pages, ↻ to rotate, + to duplicate, or × to delete."}
-      </p>
+
+      ${!isFullOrg ? `
+        <div class="form-grid" style="margin-bottom:8px">
+          <div class="field-group" style="margin:0">
+            <label>${isRemove ? "Remove by Range (e.g. 1, 3-5)" : "Extract by Range (e.g. 1-3, 5)"}</label>
+            <input type="text" id="orgRange" class="ctrl-input" placeholder="e.g. 1-3, 5" />
+          </div>
+          ${isExtract ? `
+            <div class="field-group" style="margin:0">
+              <label>Output Format</label>
+              <select id="orgExtractFmt" class="ctrl-select">
+                <option value="single" selected>Single Combined PDF</option>
+                <option value="zip">Separate PDF per Page (ZIP)</option>
+              </select>
+            </div>
+          ` : ""}
+        </div>
+      ` : ""}
+
+      <div class="split-summary-box" id="orgSummary">
+        ${isRemove
+          ? "Click pages to mark them <strong>red (Remove)</strong>, click <strong>🔍</strong> to zoom inspect, or use <strong>Preview Final Output</strong> to see what remains."
+          : isExtract
+          ? "Click pages to mark them <strong>blue (Keep/Extract)</strong>, choose combined PDF or ZIP, and preview final order live."
+          : "<strong>Drag &amp; drop cards</strong> (or use ◀ / ▶) to reorder pages, ↻ to rotate, + to duplicate, + Blank Page, or + Add PDF!"}
+      </div>
+
       <div class="canvas-stage" id="orgStage">
-        <div class="canvas-empty-msg" id="orgEmpty">Upload a PDF above to preview its pages.</div>
-        <div class="thumb-grid" id="orgGrid" style="display:none"></div>
+        <div class="canvas-empty-msg" id="orgEmpty">Upload a PDF above to preview &amp; manage its pages live.</div>
+        <div class="thumb-grid" id="orgGrid" style="display:none;grid-template-columns:repeat(auto-fill,minmax(138px,1fr))"></div>
       </div>
+
       <div class="studio-footer">
-        <div class="studio-status" id="orgStatus"></div>
-        <button type="button" class="btn-primary-green" id="orgExportBtn">⚙️ Create Updated PDF</button>
+        <div class="studio-status" id="orgStatus">Choose a PDF file above.</div>
+        <button type="button" class="btn-primary-green" id="orgExportBtn">${btnLabels[mode] || "⚙️ Create Updated PDF"}</button>
       </div>
     `;
+
     const grid = ctx.body.querySelector("#orgGrid");
     const empty = ctx.body.querySelector("#orgEmpty");
+    const summaryEl = ctx.body.querySelector("#orgSummary");
     const statusEl = ctx.body.querySelector("#orgStatus");
-    let currentFile = null;
-    let pdfBytes = null;
-    let items = []; // { origIdx, dataUrl, rot, flagged }
+    const undoBtn = ctx.body.querySelector("#orgUndo");
+    const zoomInput = ctx.body.querySelector("#orgZoom");
+    const rangeInput = ctx.body.querySelector("#orgRange");
 
-    const revBtn = ctx.body.querySelector("#orgRevAll");
-    if (revBtn) revBtn.addEventListener("click", () => { items.reverse(); renderGrid(); });
-    const rotAllBtn = ctx.body.querySelector("#orgRotAll");
-    if (rotAllBtn) rotAllBtn.addEventListener("click", () => { items.forEach((it) => { it.rot = (it.rot + 90) % 360; }); renderGrid(); });
-    const selAllBtn = ctx.body.querySelector("#orgSelAll");
-    if (selAllBtn) selAllBtn.addEventListener("click", () => { items.forEach((it) => { it.flagged = true; }); renderGrid(); });
-    const selNoneBtn = ctx.body.querySelector("#orgSelNone");
-    if (selNoneBtn) selNoneBtn.addEventListener("click", () => { items.forEach((it) => { it.flagged = false; }); renderGrid(); });
+    let sources = []; // array of Uint8Array PDFs (sources[0] = primary file, extra PDFs appended)
+    let currentFile = null;
+    let items = []; // { srcIdx, origIdx, label, dataUrl, fullUrl, rot, flagged, isBlank, w, h }
+    let undoStack = [];
+    let previewFinal = false;
+    let dragPos = -1;
+
+    function pushUndo() {
+      undoStack.push(items.map((x) => ({ ...x })));
+      if (undoStack.length > 20) undoStack.shift();
+      undoBtn.disabled = undoStack.length === 0;
+    }
+
+    function openZoomModal(src, label) {
+      const ov = document.createElement("div");
+      ov.className = "org-zoom-modal";
+      ov.innerHTML = `<img src="${src}" alt="${esc(label)}" /><button type="button">Close (${esc(label)})</button>`;
+      ov.addEventListener("click", () => ov.remove());
+      document.body.appendChild(ov);
+    }
+
+    function syncRangeFromFlags() {
+      if (!rangeInput) return;
+      const nums = [];
+      items.forEach((it, idx) => { if (it.flagged) nums.push(idx + 1); });
+      if (!nums.length) { rangeInput.value = ""; return; }
+      const parts = [];
+      let s = nums[0], p = nums[0];
+      for (let i = 1; i < nums.length; i++) {
+        if (nums[i] === p + 1) p = nums[i];
+        else { parts.push(s === p ? `${s}` : `${s}-${p}`); s = p = nums[i]; }
+      }
+      parts.push(s === p ? `${s}` : `${s}-${p}`);
+      rangeInput.value = parts.join(", ");
+    }
+
+    function updateSummary() {
+      if (!items.length) return;
+      if (isRemove) {
+        const rem = items.filter((x) => x.flagged).length;
+        const keep = items.length - rem;
+        summaryEl.innerHTML = `<strong>Original:</strong> ${items.length} page(s) &nbsp;•&nbsp; <strong style="color:#dc2626">Removing:</strong> ${rem} &nbsp;•&nbsp; <strong style="color:var(--badge-green)">Keeping:</strong> ${keep} page(s)${previewFinal ? " <em>(Previewing Final Output)</em>" : ""}`;
+      } else if (isExtract) {
+        const sel = items.filter((x) => x.flagged);
+        const ord = sel.slice(0, 12).map((x) => x.label).join(" → ");
+        summaryEl.innerHTML = `<strong>Extracting:</strong> ${sel.length} of ${items.length} page(s)${sel.length ? ` — Order: <code>${esc(ord)}${sel.length > 12 ? " …" : ""}</code>` : ""}${previewFinal ? " <em>(Previewing Final Output)</em>" : ""}`;
+      } else {
+        const ord = items.slice(0, 14).map((x) => x.label).join(" → ");
+        const rotCnt = items.filter((x) => x.rot !== 0).length;
+        summaryEl.innerHTML = `<strong>Total: ${items.length} page(s)</strong>${rotCnt ? ` • ${rotCnt} rotated` : ""} — New Order: <code>${esc(ord)}${items.length > 14 ? " …" : ""}</code>`;
+      }
+    }
 
     function renderGrid() {
+      grid.style.gridTemplateColumns = `repeat(auto-fill, minmax(${zoomInput.value || 138}px, 1fr))`;
       if (!items.length) {
         grid.style.display = "none";
         empty.style.display = "flex";
+        updateSummary();
         return;
       }
       empty.style.display = "none";
       grid.style.display = "grid";
-      grid.innerHTML = items.map((it, idx) => {
-        const cls = mode === "remove-pdf-pages" && it.flagged ? "removed" : mode === "extract-pdf-pages" && it.flagged ? "selected" : "";
+
+      const displayList = (!isFullOrg && previewFinal)
+        ? items.map((it, idx) => ({ it, idx })).filter(({ it }) => isRemove ? !it.flagged : it.flagged)
+        : items.map((it, idx) => ({ it, idx }));
+
+      if (!displayList.length) {
+        grid.innerHTML = `<div style="grid-column:1 / -1;text-align:center;padding:24px;color:var(--text-muted)">No pages left in final output. Click <strong>Preview Final Output</strong> again to adjust selection.</div>`;
+        updateSummary();
+        return;
+      }
+
+      let outCounter = 0;
+      grid.innerHTML = displayList.map(({ it, idx }) => {
+        const cls = isRemove && it.flagged ? "removed" : isExtract && it.flagged ? "selected" : "";
+        const keptInOut = isRemove ? !it.flagged : isExtract ? it.flagged : true;
+        if (keptInOut) outCounter++;
+        const badge = isRemove
+          ? (it.flagged ? "✕ Remove" : `Keep #${outCounter}`)
+          : isExtract
+          ? (it.flagged ? `✓ #${outCounter}` : "Skip")
+          : `#${idx + 1}`;
         return `
-          <div class="thumb-card ${cls}" data-pos="${idx}">
-            <img src="${it.dataUrl}" alt="Page ${it.origIdx + 1}" style="transform:rotate(${it.rot}deg)" />
-            <div class="thumb-meta">Page ${it.origIdx + 1}${it.rot ? ` (${it.rot}°)` : ""}</div>
-            ${isFullOrg ? `
-              <div class="thumb-actions">
+          <div class="thumb-card split-card ${cls}" data-pos="${idx}" ${isFullOrg ? 'draggable="true"' : ""}>
+            <div class="split-card-badge" style="${isRemove && it.flagged ? "background:rgba(220,38,38,0.14);color:#dc2626" : ""}">${badge}</div>
+            <div class="split-thumb-wrap" data-pick="${idx}" style="cursor:pointer;${it.isBlank ? "background:#ffffff;border:2px dashed #0f8a48" : ""}">
+              ${it.isBlank
+                ? `<span style="font-size:0.7rem;font-weight:800;color:#0f8a48">BLANK PAGE</span>`
+                : `<img src="${it.dataUrl}" alt="${esc(it.label)}" style="transform:rotate(${it.rot}deg)" />`}
+            </div>
+            <div class="thumb-meta">${esc(it.label)}${it.rot ? ` (${it.rot}°)` : ""}</div>
+            <div class="thumb-actions">
+              ${!it.isBlank ? `<button type="button" class="icon-mini-btn" data-act="zoom" data-pos="${idx}" title="Zoom inspect">🔍</button>` : ""}
+              ${isFullOrg ? `
                 <button type="button" class="icon-mini-btn" data-act="left" data-pos="${idx}" title="Move left">◀</button>
                 <button type="button" class="icon-mini-btn" data-act="rot" data-pos="${idx}" title="Rotate 90°">↻</button>
                 <button type="button" class="icon-mini-btn" data-act="dup" data-pos="${idx}" title="Duplicate">+</button>
                 <button type="button" class="icon-mini-btn danger" data-act="del" data-pos="${idx}" title="Delete">×</button>
                 <button type="button" class="icon-mini-btn" data-act="right" data-pos="${idx}" title="Move right">▶</button>
-              </div>
-            ` : ""}
+              ` : ""}
+            </div>
           </div>
         `;
       }).join("");
 
-      if (mode === "remove-pdf-pages" || mode === "extract-pdf-pages") {
-        grid.querySelectorAll(".thumb-card").forEach((card) => {
-          card.style.cursor = "pointer";
-          card.addEventListener("click", () => {
-            const p = Number(card.dataset.pos);
+      if (!isFullOrg) {
+        grid.querySelectorAll("[data-pick]").forEach((el) => {
+          el.addEventListener("click", () => {
+            pushUndo();
+            const p = Number(el.dataset.pick);
             items[p].flagged = !items[p].flagged;
+            syncRangeFromFlags();
             renderGrid();
           });
         });
       } else {
-        grid.querySelectorAll("button").forEach((b) => {
-          b.addEventListener("click", () => {
-            const p = Number(b.dataset.pos);
-            const act = b.dataset.act;
-            if (act === "left" && p > 0) [items[p - 1], items[p]] = [items[p], items[p - 1]];
-            if (act === "right" && p < items.length - 1) [items[p + 1], items[p]] = [items[p], items[p + 1]];
-            if (act === "rot") items[p].rot = (items[p].rot + 90) % 360;
-            if (act === "dup") items.splice(p + 1, 0, { ...items[p] });
-            if (act === "del") items.splice(p, 1);
+        // Real Drag-and-Drop Reordering
+        grid.querySelectorAll(".thumb-card[draggable='true']").forEach((card) => {
+          card.addEventListener("dragstart", (e) => {
+            dragPos = Number(card.dataset.pos);
+            card.classList.add("dragging");
+            try { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(dragPos)); } catch (_) {}
+          });
+          card.addEventListener("dragend", () => {
+            card.classList.remove("dragging");
+            grid.querySelectorAll(".drag-target").forEach((el) => el.classList.remove("drag-target"));
+          });
+          card.addEventListener("dragover", (e) => {
+            e.preventDefault();
+            card.classList.add("drag-target");
+          });
+          card.addEventListener("dragleave", () => card.classList.remove("drag-target"));
+          card.addEventListener("drop", (e) => {
+            e.preventDefault();
+            card.classList.remove("drag-target");
+            const toPos = Number(card.dataset.pos);
+            if (dragPos < 0 || dragPos === toPos) return;
+            pushUndo();
+            const [moved] = items.splice(dragPos, 1);
+            items.splice(toPos, 0, moved);
+            dragPos = -1;
             renderGrid();
           });
         });
       }
+
+      grid.querySelectorAll("button[data-act]").forEach((b) => {
+        b.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const p = Number(b.dataset.pos);
+          const act = b.dataset.act;
+          if (act === "zoom") { openZoomModal(items[p].dataUrl, items[p].label); return; }
+          pushUndo();
+          if (act === "left" && p > 0) [items[p - 1], items[p]] = [items[p], items[p - 1]];
+          if (act === "right" && p < items.length - 1) [items[p + 1], items[p]] = [items[p], items[p + 1]];
+          if (act === "rot") items[p].rot = (items[p].rot + 90) % 360;
+          if (act === "dup") items.splice(p + 1, 0, { ...items[p] });
+          if (act === "del") items.splice(p, 1);
+          renderGrid();
+        });
+      });
+
+      updateSummary();
+    }
+
+    zoomInput.addEventListener("input", () => {
+      grid.style.gridTemplateColumns = `repeat(auto-fill, minmax(${zoomInput.value}px, 1fr))`;
+    });
+    undoBtn.addEventListener("click", () => {
+      if (!undoStack.length) return;
+      items = undoStack.pop();
+      undoBtn.disabled = undoStack.length === 0;
+      if (!isFullOrg) syncRangeFromFlags();
+      renderGrid();
+    });
+
+    const bind = (id, fn) => { const node = ctx.body.querySelector("#" + id); if (node) node.addEventListener("click", fn); };
+    bind("orgRevAll", () => { if (!items.length) return; pushUndo(); items.reverse(); renderGrid(); });
+    bind("orgOddFirst", () => {
+      if (!items.length) return; pushUndo();
+      items = items.filter((_, i) => i % 2 === 0).concat(items.filter((_, i) => i % 2 === 1));
+      renderGrid();
+    });
+    bind("orgEvenFirst", () => {
+      if (!items.length) return; pushUndo();
+      items = items.filter((_, i) => i % 2 === 1).concat(items.filter((_, i) => i % 2 === 0));
+      renderGrid();
+    });
+    bind("orgSortReset", () => {
+      if (!items.length) return; pushUndo();
+      items.sort((a, b) => (a.srcIdx - b.srcIdx) || (a.origIdx - b.origIdx));
+      items.forEach((it) => { it.rot = 0; });
+      renderGrid();
+    });
+    bind("orgRotAllL", () => { if (!items.length) return; pushUndo(); items.forEach((it) => { it.rot = (it.rot + 270) % 360; }); renderGrid(); });
+    bind("orgRotAll", () => { if (!items.length) return; pushUndo(); items.forEach((it) => { it.rot = (it.rot + 90) % 360; }); renderGrid(); });
+    bind("orgAddBlank", () => {
+      if (!sources.length) { setStatus(statusEl, "Upload a PDF first.", "error"); return; }
+      pushUndo();
+      const ref = items[items.length - 1] || { w: 595.28, h: 841.89 };
+      items.push({ srcIdx: -1, origIdx: 9999, label: "Blank", dataUrl: "", rot: 0, flagged: false, isBlank: true, w: ref.w || 595.28, h: ref.h || 841.89 });
+      renderGrid();
+      setStatus(statusEl, "Blank page added at the end — drag it anywhere!", "success");
+    });
+
+    const addPdfBtn = ctx.body.querySelector("#orgAddPdfBtn");
+    const addPdfInp = ctx.body.querySelector("#orgAddPdfInput");
+    if (addPdfBtn && addPdfInp) {
+      addPdfBtn.addEventListener("click", () => addPdfInp.click());
+      addPdfInp.addEventListener("change", async () => {
+        const extraFiles = Array.from(addPdfInp.files || []);
+        for (const ef of extraFiles) {
+          try {
+            const bytes = await readBytes(ef);
+            const sIdx = sources.length;
+            sources.push(bytes);
+            const doc = await openPdfJs(bytes);
+            pushUndo();
+            for (let i = 1; i <= doc.numPages; i++) {
+              const c = document.createElement("canvas");
+              await renderPdfPage(doc, i, 0.5, c);
+              const vp = (await doc.getPage(i)).getViewport({ scale: 1 });
+              items.push({ srcIdx: sIdx, origIdx: i - 1, label: `F${sIdx + 1}-P${i}`, dataUrl: c.toDataURL("image/jpeg", 0.8), rot: 0, flagged: false, isBlank: false, w: vp.width, h: vp.height });
+            }
+            if (!currentFile) currentFile = ef;
+            renderGrid();
+            setStatus(statusEl, `Added ${doc.numPages} page(s) from ${ef.name}!`, "success");
+          } catch (err) { setStatus(statusEl, err.message, "error"); }
+        }
+        addPdfInp.value = "";
+      });
+    }
+
+    bind("orgSelAll", () => { if (!items.length) return; pushUndo(); items.forEach((it) => { it.flagged = true; }); syncRangeFromFlags(); renderGrid(); });
+    bind("orgSelNone", () => { if (!items.length) return; pushUndo(); items.forEach((it) => { it.flagged = false; }); syncRangeFromFlags(); renderGrid(); });
+    bind("orgSelOdd", () => { if (!items.length) return; pushUndo(); items.forEach((it, i) => { it.flagged = (i % 2 === 0); }); syncRangeFromFlags(); renderGrid(); });
+    bind("orgSelEven", () => { if (!items.length) return; pushUndo(); items.forEach((it, i) => { it.flagged = (i % 2 === 1); }); syncRangeFromFlags(); renderGrid(); });
+    bind("orgInvert", () => { if (!items.length) return; pushUndo(); items.forEach((it) => { it.flagged = !it.flagged; }); syncRangeFromFlags(); renderGrid(); });
+    bind("orgPrevFinal", () => {
+      previewFinal = !previewFinal;
+      const b = ctx.body.querySelector("#orgPrevFinal");
+      if (b) { b.classList.toggle("active", previewFinal); b.textContent = previewFinal ? "👁 Showing Final Output" : "👁 Preview Final Output"; }
+      renderGrid();
+    });
+    if (rangeInput) {
+      rangeInput.addEventListener("input", () => {
+        if (!items.length) return;
+        const set = new Set(parsePageRanges(rangeInput.value, items.length));
+        items.forEach((it, i) => { it.flagged = set.has(i); });
+        renderGrid();
+      });
     }
 
     wireFilePicker(tool, ctx, async (files) => {
-      if (!files.length) { items = []; renderGrid(); return; }
+      const rm = document.getElementById("resultPanelMount");
+      if (rm) rm.innerHTML = "";
+      if (!files.length) { sources = []; items = []; undoStack = []; undoBtn.disabled = true; renderGrid(); return; }
       try {
         currentFile = files[0];
-        pdfBytes = await readBytes(currentFile);
-        setStatus(statusEl, "Rendering page thumbnails...");
-        const doc = await openPdfJs(pdfBytes);
+        const bytes = await readBytes(currentFile);
+        sources = [bytes];
         items = [];
+        undoStack = [];
+        undoBtn.disabled = true;
+        previewFinal = false;
+        setStatus(statusEl, "Rendering page thumbnails...");
+        const doc = await openPdfJs(bytes);
         for (let i = 1; i <= doc.numPages; i++) {
           const c = document.createElement("canvas");
-          await renderPdfPage(doc, i, 0.35, c);
-          items.push({ origIdx: i - 1, dataUrl: c.toDataURL("image/jpeg", 0.75), rot: 0, flagged: false });
+          await renderPdfPage(doc, i, 0.55, c);
+          const vp = (await doc.getPage(i)).getViewport({ scale: 1 });
+          items.push({ srcIdx: 0, origIdx: i - 1, label: `P${i}`, dataUrl: c.toDataURL("image/jpeg", 0.8), rot: 0, flagged: false, isBlank: false, w: vp.width, h: vp.height });
         }
+        if (rangeInput) rangeInput.value = "";
         renderGrid();
         setStatus(statusEl, `Loaded ${items.length} page(s).`, "success");
       } catch (err) {
@@ -1148,32 +1443,60 @@
     });
 
     ctx.body.querySelector("#orgExportBtn").addEventListener("click", async () => {
-      if (!pdfBytes || !items.length) { setStatus(statusEl, "Upload a PDF first.", "error"); return; }
+      if (!sources.length || !items.length) { setStatus(statusEl, "Upload a PDF first.", "error"); return; }
       try {
-        const finalList = mode === "remove-pdf-pages"
+        const finalList = isRemove
           ? items.filter((it) => !it.flagged)
-          : mode === "extract-pdf-pages"
+          : isExtract
           ? items.filter((it) => it.flagged)
           : items;
 
         if (!finalList.length) {
-          setStatus(statusEl, "No pages selected for export.", "error");
+          setStatus(statusEl, "No pages selected for output.", "error");
           return;
         }
         const { PDFDocument, degrees } = ensurePdfLib();
-        const src = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+        const loadedDocs = [];
+        for (const bytes of sources) {
+          loadedDocs.push(await PDFDocument.load(bytes, { ignoreEncryption: true }));
+        }
+
+        if (isExtract && ctx.body.querySelector("#orgExtractFmt")?.value === "zip") {
+          if (!window.JSZip) throw new Error("ZIP library is still loading. Retry in a second.");
+          const zip = new window.JSZip();
+          for (let k = 0; k < finalList.length; k++) {
+            const it = finalList[k];
+            const sub = await PDFDocument.create();
+            if (it.isBlank) sub.addPage([it.w || 595.28, it.h || 841.89]);
+            else {
+              const [p] = await sub.copyPages(loadedDocs[it.srcIdx], [it.origIdx]);
+              if (it.rot) p.setRotation(degrees(((p.getRotation().angle || 0) + it.rot) % 360));
+              sub.addPage(p);
+            }
+            zip.file(`${baseName(currentFile.name)}-${it.label}.pdf`, await sub.save({ useObjectStreams: true }));
+          }
+          const blob = await zip.generateAsync({ type: "blob" });
+          downloadBlob(blob, `${baseName(currentFile.name)}-extracted-${finalList.length}-pages.zip`);
+          setStatus(statusEl, `Extracted ${finalList.length} separate PDF(s) in ZIP (${fmtSize(blob.size)})!`, "success");
+          return;
+        }
+
         const outDoc = await PDFDocument.create();
         for (const it of finalList) {
-          const [p] = await outDoc.copyPages(src, [it.origIdx]);
-          if (it.rot) {
-            const cur = p.getRotation().angle || 0;
-            p.setRotation(degrees((cur + it.rot) % 360));
+          if (it.isBlank) {
+            outDoc.addPage([it.w || 595.28, it.h || 841.89]);
+          } else {
+            const [p] = await outDoc.copyPages(loadedDocs[it.srcIdx], [it.origIdx]);
+            if (it.rot) {
+              const cur = p.getRotation().angle || 0;
+              p.setRotation(degrees((cur + it.rot) % 360));
+            }
+            outDoc.addPage(p);
           }
-          outDoc.addPage(p);
         }
-        const out = await outDoc.save();
+        const out = await outDoc.save({ useObjectStreams: true });
         downloadBytes(out, `${baseName(currentFile.name)}-${mode}.pdf`);
-        setStatus(statusEl, `Exported ${finalList.length} page(s) (${fmtSize(out.length)})!`, "success");
+        setStatus(statusEl, `Created ${finalList.length}-page PDF (${fmtSize(out.length)}) — click Download below!`, "success");
       } catch (err) {
         setStatus(statusEl, err.message, "error");
       }
@@ -2147,6 +2470,1136 @@
         setStatus(statusEl, `Cropped ${targets.size} page(s) (${fmtSize(outBytes.length)}) — click Download below!`, "success");
       } catch (err) {
         setStatus(statusEl, err.message || "Failed to crop PDF.", "error");
+      }
+    });
+  }
+
+  /* =====================================================================
+     5c. INTERACTIVE RESIZE PDF PAGES STUDIO (Live Sheet Preview)
+     ===================================================================== */
+  function mountResizePdf(tool, ctx) {
+    const PT_PER_MM = 72 / 25.4;
+    const PT_PER_IN = 72;
+    const PRESETS = {
+      A4: [595.28, 841.89],
+      A3: [841.89, 1190.55],
+      A5: [419.53, 595.28],
+      B5: [498.9, 708.66],
+      Letter: [612, 792],
+      Legal: [612, 1008],
+      Tabloid: [792, 1224],
+      "4x6": [288, 432]
+    };
+
+    let currentFile = null, pdfBytes = null, jsDoc = null, pageCount = 0, curPage = 1;
+    let pageSizes = [];
+    const srcPreviewCv = document.createElement("canvas");
+
+    ctx.body.innerHTML = `
+      <div class="crop-workspace">
+        <div class="crop-stage-card">
+          <div class="crop-stage-head">
+            <span>Live Output Sheet Preview (exact fit, margins &amp; background)</span>
+            <strong id="rsDims">—</strong>
+          </div>
+          <div class="crop-canvas-wrap">
+            <div class="live-preview-placeholder" id="rsPlaceholder">Upload a PDF above to preview how your resized pages will look live.</div>
+            <canvas id="rsPreviewCv" class="crop-result-cv" style="display:none"></canvas>
+          </div>
+          <div class="crop-nav-row" id="rsNavRow" style="display:none">
+            <button type="button" class="tool-btn" id="rsPrev">◀ Prev</button>
+            <span class="ctrl-label" id="rsPageLbl" style="margin:0;min-width:90px">Page 1 / 1</span>
+            <button type="button" class="tool-btn" id="rsNext">Next ▶</button>
+          </div>
+        </div>
+
+        <aside class="crop-side-panel">
+          <div class="crop-size-pill" id="rsInfo"><strong>Original:</strong> —<br /><strong>New Size:</strong> —</div>
+
+          <div class="field-group" style="margin:0">
+            <label>Target Page Size</label>
+            <select id="rsPreset" class="ctrl-select">
+              <option value="A4" selected>A4 (210 × 297 mm)</option>
+              <option value="A3">A3 (297 × 420 mm)</option>
+              <option value="A5">A5 (148 × 210 mm)</option>
+              <option value="B5">B5 (176 × 250 mm)</option>
+              <option value="Letter">Letter (8.5 × 11 in)</option>
+              <option value="Legal">Legal (8.5 × 14 in)</option>
+              <option value="Tabloid">Tabloid (11 × 17 in)</option>
+              <option value="4x6">4×6 Photo (102 × 152 mm)</option>
+              <option value="Custom">Custom Size</option>
+            </select>
+          </div>
+
+          <div id="rsCustomWrap" class="crop-margins-grid" hidden>
+            <div class="crop-margin-item"><label>Width</label><input id="rsCW" type="number" min="20" value="210" step="1" /></div>
+            <div class="crop-margin-item"><label>Height</label><input id="rsCH" type="number" min="20" value="297" step="1" /></div>
+            <div class="field-group" style="grid-column:1 / -1;margin:0">
+              <label>Custom Unit</label>
+              <select id="rsCUnit" class="ctrl-select">
+                <option value="mm" selected>Millimeters (mm)</option>
+                <option value="in">Inches (in)</option>
+                <option value="pt">Points (pt)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-group" style="margin:0">
+            <label>Orientation</label>
+            <select id="rsOrient" class="ctrl-select">
+              <option value="auto" selected>Auto (Match Original Page)</option>
+              <option value="portrait">Portrait (Vertical)</option>
+              <option value="landscape">Landscape (Horizontal)</option>
+            </select>
+          </div>
+
+          <div class="field-group" style="margin:0">
+            <label>Content Scaling / Fit</label>
+            <select id="rsFit" class="ctrl-select">
+              <option value="contain" selected>Fit Inside (Keep Ratio — No Crop)</option>
+              <option value="cover">Fill Sheet (Keep Ratio — Crops Edges)</option>
+              <option value="stretch">Stretch to Fill</option>
+              <option value="original">Center Original Size (100%)</option>
+            </select>
+          </div>
+
+          <div class="crop-margin-item">
+            <label><span>Margin / Padding</span><strong id="rsMarginVal">0 mm</strong></label>
+            <input id="rsMargin" type="range" min="0" max="40" step="1" value="0" />
+          </div>
+
+          <div class="field-group" style="margin:0">
+            <label>Background Color</label>
+            <input id="rsBg" type="color" value="#ffffff" class="ctrl-color" style="width:100%;height:34px" />
+          </div>
+
+          <div class="field-group" style="margin:0">
+            <label>Apply Resize To</label>
+            <select id="rsScope" class="ctrl-select">
+              <option value="all" selected>All pages</option>
+              <option value="current">Current page only</option>
+              <option value="odd">Odd pages</option>
+              <option value="even">Even pages</option>
+              <option value="range">Custom range</option>
+            </select>
+          </div>
+          <div class="field-group" id="rsRangeWrap" style="margin:0" hidden>
+            <label>Pages (e.g. 1-3, 5)</label>
+            <input id="rsRange" class="ctrl-input" placeholder="e.g. 1-3, 5" />
+          </div>
+        </aside>
+      </div>
+      <div class="studio-footer">
+        <div class="studio-status" id="rsStatus">Choose a PDF file above.</div>
+        <button type="button" class="btn-primary-green" id="rsRunBtn">⚙️ Create Resized PDF</button>
+      </div>
+    `;
+
+    const cv = ctx.body.querySelector("#rsPreviewCv");
+    const ph = ctx.body.querySelector("#rsPlaceholder");
+    const navRow = ctx.body.querySelector("#rsNavRow");
+    const pageLbl = ctx.body.querySelector("#rsPageLbl");
+    const dimsEl = ctx.body.querySelector("#rsDims");
+    const infoEl = ctx.body.querySelector("#rsInfo");
+    const statusEl = ctx.body.querySelector("#rsStatus");
+
+    function getTargetSizeFor(orig) {
+      const preset = ctx.body.querySelector("#rsPreset").value;
+      let w, h;
+      if (preset === "Custom") {
+        const u = ctx.body.querySelector("#rsCUnit").value;
+        const mul = u === "mm" ? PT_PER_MM : u === "in" ? PT_PER_IN : 1;
+        w = Math.max(40, (Number(ctx.body.querySelector("#rsCW").value) || 210) * mul);
+        h = Math.max(40, (Number(ctx.body.querySelector("#rsCH").value) || 297) * mul);
+      } else {
+        [w, h] = PRESETS[preset] || PRESETS.A4;
+      }
+      const orient = ctx.body.querySelector("#rsOrient").value;
+      const minD = Math.min(w, h), maxD = Math.max(w, h);
+      if (orient === "portrait") return [minD, maxD];
+      if (orient === "landscape") return [maxD, minD];
+      return (orig && orig.width > orig.height) ? [maxD, minD] : [minD, maxD];
+    }
+
+    function computePlacement(tw, th, ow, oh, fit, marginPt) {
+      const availW = Math.max(10, tw - marginPt * 2);
+      const availH = Math.max(10, th - marginPt * 2);
+      let dw = ow, dh = oh;
+      if (fit === "contain") {
+        const s = Math.min(availW / ow, availH / oh);
+        dw = ow * s; dh = oh * s;
+      } else if (fit === "cover") {
+        const s = Math.max(availW / ow, availH / oh);
+        dw = ow * s; dh = oh * s;
+      } else if (fit === "stretch") {
+        dw = availW; dh = availH;
+      }
+      return { x: (tw - dw) / 2, y: (th - dh) / 2, dw, dh, scalePct: Math.round((dw / ow) * 100) };
+    }
+
+    function drawLivePreview() {
+      if (!jsDoc) return;
+      const orig = pageSizes[curPage - 1];
+      const [tw, th] = getTargetSizeFor(orig);
+      const marginMm = Number(ctx.body.querySelector("#rsMargin").value) || 0;
+      const marginPt = marginMm * PT_PER_MM;
+      const fit = ctx.body.querySelector("#rsFit").value;
+      const bg = ctx.body.querySelector("#rsBg").value || "#ffffff";
+      ctx.body.querySelector("#rsMarginVal").textContent = `${marginMm} mm`;
+
+      const pl = computePlacement(tw, th, orig.width, orig.height, fit, marginPt);
+      const dispScale = Math.min(440 / tw, 460 / th);
+      cv.width = Math.max(120, Math.round(tw * dispScale));
+      cv.height = Math.max(120, Math.round(th * dispScale));
+      const c = cv.getContext("2d");
+      c.fillStyle = bg;
+      c.fillRect(0, 0, cv.width, cv.height);
+      if (marginPt > 0) {
+        c.strokeStyle = "rgba(37, 99, 235, 0.35)";
+        c.setLineDash([4, 4]);
+        c.strokeRect(marginPt * dispScale, marginPt * dispScale, (tw - marginPt * 2) * dispScale, (th - marginPt * 2) * dispScale);
+        c.setLineDash([]);
+      }
+      c.drawImage(srcPreviewCv, pl.x * dispScale, (th - pl.y - pl.dh) * dispScale, pl.dw * dispScale, pl.dh * dispScale);
+      c.strokeStyle = "#cbd5e1";
+      c.lineWidth = 1;
+      c.strokeRect(0.5, 0.5, cv.width - 1, cv.height - 1);
+
+      const fmtMm = (w, h) => `${(w / PT_PER_MM).toFixed(0)} × ${(h / PT_PER_MM).toFixed(0)} mm`;
+      dimsEl.textContent = fmtMm(tw, th);
+      infoEl.innerHTML =
+        `<strong>Original (p.${curPage}):</strong> ${fmtMm(orig.width, orig.height)}<br />` +
+        `<strong>New Sheet:</strong> <span style="color:var(--primary);font-weight:800">${fmtMm(tw, th)}</span><br />` +
+        `<strong>Content Scale:</strong> ${pl.scalePct}% (${fit})`;
+    }
+
+    async function loadPage(pNum) {
+      if (!jsDoc) return;
+      curPage = Math.max(1, Math.min(pageCount, pNum));
+      const pg = await jsDoc.getPage(curPage);
+      const vp = pg.getViewport({ scale: 1 });
+      pageSizes[curPage - 1] = { width: vp.width, height: vp.height };
+      await renderPdfPage(jsDoc, curPage, Math.min(1.2, 600 / vp.width), srcPreviewCv);
+      ph.style.display = "none";
+      cv.style.display = "block";
+      navRow.style.display = "flex";
+      pageLbl.textContent = `Page ${curPage} / ${pageCount}`;
+      drawLivePreview();
+    }
+
+    ["rsPreset", "rsCW", "rsCH", "rsCUnit", "rsOrient", "rsFit", "rsMargin", "rsBg"].forEach((id) => {
+      ctx.body.querySelector("#" + id).addEventListener("input", () => {
+        ctx.body.querySelector("#rsCustomWrap").hidden = ctx.body.querySelector("#rsPreset").value !== "Custom";
+        drawLivePreview();
+      });
+      ctx.body.querySelector("#" + id).addEventListener("change", () => {
+        ctx.body.querySelector("#rsCustomWrap").hidden = ctx.body.querySelector("#rsPreset").value !== "Custom";
+        drawLivePreview();
+      });
+    });
+    ctx.body.querySelector("#rsScope").addEventListener("change", (e) => {
+      ctx.body.querySelector("#rsRangeWrap").hidden = e.target.value !== "range";
+    });
+    ctx.body.querySelector("#rsPrev").addEventListener("click", () => loadPage(curPage - 1));
+    ctx.body.querySelector("#rsNext").addEventListener("click", () => loadPage(curPage + 1));
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount");
+      if (rm) rm.innerHTML = "";
+      if (!files.length) { jsDoc = null; pdfBytes = null; cv.style.display = "none"; navRow.style.display = "none"; ph.style.display = "block"; return; }
+      try {
+        currentFile = files[0];
+        pdfBytes = await readBytes(currentFile);
+        jsDoc = await openPdfJs(pdfBytes);
+        pageCount = jsDoc.numPages;
+        pageSizes = [];
+        for (let i = 1; i <= pageCount; i++) {
+          const vp = (await jsDoc.getPage(i)).getViewport({ scale: 1 });
+          pageSizes.push({ width: vp.width, height: vp.height });
+        }
+        await loadPage(1);
+        setStatus(statusEl, `Loaded ${pageCount} page(s). Change settings to preview resized sheet live!`, "success");
+      } catch (err) {
+        setStatus(statusEl, err.message || "Could not load PDF.", "error");
+      }
+    });
+
+    ctx.body.querySelector("#rsRunBtn").addEventListener("click", async () => {
+      if (!pdfBytes || !jsDoc) { setStatus(statusEl, "Upload a PDF file first.", "error"); return; }
+      try {
+        setStatus(statusEl, "Resizing PDF pages...");
+        const { PDFDocument, rgb } = ensurePdfLib();
+        const src = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+        const dst = await PDFDocument.create();
+        const scope = ctx.body.querySelector("#rsScope").value;
+        const rStr = ctx.body.querySelector("#rsRange").value;
+        const targets = new Set(
+          scope === "current" ? [curPage - 1]
+          : scope === "odd" ? src.getPageIndices().filter((i) => (i + 1) % 2 === 1)
+          : scope === "even" ? src.getPageIndices().filter((i) => (i + 1) % 2 === 0)
+          : scope === "range" ? (parsePageRanges(rStr, src.getPageCount()).length ? parsePageRanges(rStr, src.getPageCount()) : src.getPageIndices())
+          : src.getPageIndices()
+        );
+        const fit = ctx.body.querySelector("#rsFit").value;
+        const marginPt = (Number(ctx.body.querySelector("#rsMargin").value) || 0) * PT_PER_MM;
+        const bgRgb = hexToRgb01(ctx.body.querySelector("#rsBg").value || "#ffffff");
+
+        for (let i = 0; i < src.getPageCount(); i++) {
+          if (!targets.has(i)) {
+            const [cp] = await dst.copyPages(src, [i]);
+            dst.addPage(cp);
+            continue;
+          }
+          const orig = pageSizes[i] || src.getPage(i).getSize();
+          const [tw, th] = getTargetSizeFor(orig);
+          const sp = src.getPage(i);
+          const emb = await dst.embedPage(sp);
+          const pg = dst.addPage([tw, th]);
+          if (bgRgb.r < 0.999 || bgRgb.g < 0.999 || bgRgb.b < 0.999) {
+            pg.drawRectangle({ x: 0, y: 0, width: tw, height: th, color: rgb(bgRgb.r, bgRgb.g, bgRgb.b) });
+          }
+          const pl = computePlacement(tw, th, emb.width, emb.height, fit, marginPt);
+          pg.drawPage(emb, { x: pl.x, y: pl.y, width: pl.dw, height: pl.dh });
+        }
+        const out = await dst.save({ useObjectStreams: true });
+        downloadBytes(out, `${baseName(currentFile.name)}-resized.pdf`);
+        setStatus(statusEl, `Resized ${targets.size} page(s) (${fmtSize(out.length)}) — click Download below!`, "success");
+      } catch (err) {
+        setStatus(statusEl, err.message || "Failed to resize PDF.", "error");
+      }
+    });
+  }
+
+  /* =====================================================================
+     5d. EDIT PDF METADATA STUDIO (Live Before/After Diff + Keyword Chips)
+     ===================================================================== */
+  function mountMetadataPdf(tool, ctx) {
+    let currentFile = null, pdfBytes = null, origMeta = {}, pageCount = 0, p1Size = "";
+
+    ctx.body.innerHTML = `
+      <div class="crop-toolbar">
+        <div class="crop-mode-group">
+          <button type="button" class="tool-btn" id="mdClearAll">🧹 Clear All Metadata (Privacy)</button>
+          <button type="button" class="tool-btn" id="mdRestore">↺ Restore Original</button>
+          <button type="button" class="tool-btn" id="mdTouchNow">🕒 Set Modified Date = Now</button>
+        </div>
+        <span class="sum-ai-badge" id="mdChangeBadge">0 changes</span>
+      </div>
+
+      <div class="crop-workspace">
+        <div class="crop-stage-card">
+          <div class="crop-stage-head">
+            <span>Live Document Properties Preview</span>
+            <strong id="mdFileStats">—</strong>
+          </div>
+          <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;text-align:left">
+            <canvas id="mdThumbCv" style="max-width:140px;border:1px solid var(--border);border-radius:6px;background:#fff;display:none"></canvas>
+            <div id="mdLiveCard" class="meta-live-card" style="flex:1;min-width:220px">
+              <div class="live-preview-placeholder">Upload a PDF above to inspect &amp; edit its metadata live.</div>
+            </div>
+          </div>
+          <div id="mdKwChips" class="sum-kw-wrap" style="margin-top:10px;justify-content:flex-start"></div>
+        </div>
+
+        <aside class="crop-side-panel">
+          <div class="field-group" style="margin:0"><label>Title</label><input id="mdTitle" class="ctrl-input" placeholder="Document Title" /></div>
+          <div class="field-group" style="margin:0"><label>Author</label><input id="mdAuthor" class="ctrl-input" placeholder="Author / Company Name" /></div>
+          <div class="field-group" style="margin:0"><label>Subject</label><input id="mdSubject" class="ctrl-input" placeholder="Short description or topic" /></div>
+          <div class="field-group" style="margin:0"><label>Keywords (comma-separated)</label><input id="mdKeywords" class="ctrl-input" placeholder="invoice, 2026, report" /></div>
+          <div class="crop-margins-grid">
+            <div class="field-group" style="margin:0"><label>Creator App</label><input id="mdCreator" class="ctrl-input" placeholder="PDFFoxTools" /></div>
+            <div class="field-group" style="margin:0"><label>Producer</label><input id="mdProducer" class="ctrl-input" placeholder="PDFFoxTools" /></div>
+          </div>
+          <div class="crop-margins-grid">
+            <div class="field-group" style="margin:0"><label>Created Date</label><input id="mdCDate" type="date" class="ctrl-input" /></div>
+            <div class="field-group" style="margin:0"><label>Modified Date</label><input id="mdMDate" type="date" class="ctrl-input" /></div>
+          </div>
+          <div class="field-group" style="margin:0">
+            <label>Document Language (e.g. en, hi, mr)</label>
+            <input id="mdLang" class="ctrl-input" placeholder="en" maxlength="12" />
+          </div>
+        </aside>
+      </div>
+      <div class="studio-footer">
+        <div class="studio-status" id="mdStatus">Choose a PDF file above.</div>
+        <button type="button" class="btn-primary-green" id="mdSaveBtn">⚙️ Create Updated PDF</button>
+      </div>
+    `;
+
+    const ids = ["mdTitle", "mdAuthor", "mdSubject", "mdKeywords", "mdCreator", "mdProducer", "mdCDate", "mdMDate", "mdLang"];
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("mdStatus");
+
+    function readForm() {
+      return {
+        title: el("mdTitle").value,
+        author: el("mdAuthor").value,
+        subject: el("mdSubject").value,
+        keywords: el("mdKeywords").value,
+        creator: el("mdCreator").value,
+        producer: el("mdProducer").value,
+        cDate: el("mdCDate").value,
+        mDate: el("mdMDate").value,
+        lang: el("mdLang").value.trim()
+      };
+    }
+
+    function writeForm(m) {
+      el("mdTitle").value = m.title || "";
+      el("mdAuthor").value = m.author || "";
+      el("mdSubject").value = m.subject || "";
+      el("mdKeywords").value = m.keywords || "";
+      el("mdCreator").value = m.creator || "";
+      el("mdProducer").value = m.producer || "";
+      el("mdCDate").value = m.cDate || "";
+      el("mdMDate").value = m.mDate || "";
+      el("mdLang").value = m.lang || "";
+      updateLiveCard();
+    }
+
+    function updateLiveCard() {
+      if (!pdfBytes) return;
+      const cur = readForm();
+      const rows = [
+        ["Title", origMeta.title, cur.title],
+        ["Author", origMeta.author, cur.author],
+        ["Subject", origMeta.subject, cur.subject],
+        ["Keywords", origMeta.keywords, cur.keywords],
+        ["Creator", origMeta.creator, cur.creator],
+        ["Producer", origMeta.producer, cur.producer],
+        ["Created", origMeta.cDate, cur.cDate],
+        ["Modified", origMeta.mDate, cur.mDate],
+        ["Language", origMeta.lang, cur.lang]
+      ];
+      let changed = 0;
+      el("mdLiveCard").innerHTML = rows.map(([k, oldV, newV]) => {
+        const diff = (oldV || "") !== (newV || "");
+        if (diff) changed++;
+        return `<div class="meta-live-row ${diff ? "meta-changed" : ""}">
+          <span class="meta-lbl">${k}</span>
+          <span class="meta-val">${esc(newV || "—")}${diff ? ` <em class="meta-tag">Edited</em>` : ""}</span>
+        </div>`;
+      }).join("");
+      el("mdChangeBadge").textContent = `${changed} change${changed === 1 ? "" : "s"}`;
+      const kws = cur.keywords.split(",").map((s) => s.trim()).filter(Boolean);
+      el("mdKwChips").innerHTML = kws.map((k) => `<span class="sum-kw-chip">#${esc(k)}</span>`).join("");
+    }
+
+    ids.forEach((id) => el(id).addEventListener("input", updateLiveCard));
+    el("mdClearAll").addEventListener("click", () => {
+      if (!pdfBytes) return;
+      writeForm({ title: "", author: "", subject: "", keywords: "", creator: "", producer: "", cDate: "", mDate: "", lang: "" });
+      setStatus(statusEl, "All metadata cleared — click Create Updated PDF to save a clean private copy.", "success");
+    });
+    el("mdRestore").addEventListener("click", () => { if (pdfBytes) writeForm(origMeta); });
+    el("mdTouchNow").addEventListener("click", () => {
+      if (!pdfBytes) return;
+      el("mdMDate").value = new Date().toISOString().slice(0, 10);
+      updateLiveCard();
+    });
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount");
+      if (rm) rm.innerHTML = "";
+      if (!files.length) { pdfBytes = null; el("mdThumbCv").style.display = "none"; return; }
+      try {
+        currentFile = files[0];
+        pdfBytes = await readBytes(currentFile);
+        const { PDFDocument } = ensurePdfLib();
+        const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+        pageCount = doc.getPageCount();
+        const p0 = doc.getPage(0).getSize();
+        p1Size = `${Math.round(p0.width / 2.8346)} × ${Math.round(p0.height / 2.8346)} mm`;
+        const kwRaw = doc.getKeywords();
+        const cD = doc.getCreationDate();
+        const mD = doc.getModificationDate();
+        origMeta = {
+          title: doc.getTitle() || "",
+          author: doc.getAuthor() || "",
+          subject: doc.getSubject() || "",
+          keywords: Array.isArray(kwRaw) ? kwRaw.join(", ") : (kwRaw || ""),
+          creator: doc.getCreator() || "",
+          producer: doc.getProducer() || "",
+          cDate: cD ? cD.toISOString().slice(0, 10) : "",
+          mDate: mD ? mD.toISOString().slice(0, 10) : "",
+          lang: doc.getLanguage ? (doc.getLanguage() || "") : ""
+        };
+        el("mdFileStats").textContent = `${pageCount} pg • ${fmtSize(pdfBytes.length)} • ${p1Size}`;
+        writeForm(origMeta);
+        const jsDoc = await openPdfJs(pdfBytes);
+        await renderPdfPage(jsDoc, 1, 0.35, el("mdThumbCv"));
+        el("mdThumbCv").style.display = "block";
+        setStatus(statusEl, "Metadata loaded! Edit any field to preview live changes.", "success");
+      } catch (err) {
+        setStatus(statusEl, err.message || "Could not read metadata.", "error");
+      }
+    });
+
+    el("mdSaveBtn").addEventListener("click", async () => {
+      if (!pdfBytes) { setStatus(statusEl, "Upload a PDF file first.", "error"); return; }
+      try {
+        const { PDFDocument } = ensurePdfLib();
+        const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+        const cur = readForm();
+        doc.setTitle(cur.title);
+        doc.setAuthor(cur.author);
+        doc.setSubject(cur.subject);
+        doc.setKeywords(cur.keywords.split(",").map((s) => s.trim()).filter(Boolean));
+        doc.setCreator(cur.creator);
+        doc.setProducer(cur.producer);
+        if (cur.lang && typeof doc.setLanguage === "function") doc.setLanguage(cur.lang);
+        if (cur.cDate) doc.setCreationDate(new Date(cur.cDate + "T12:00:00Z"));
+        if (cur.mDate) doc.setModificationDate(new Date(cur.mDate + "T12:00:00Z"));
+        const out = await doc.save({ useObjectStreams: true });
+        downloadBytes(out, `${baseName(currentFile.name)}-metadata.pdf`);
+        setStatus(statusEl, `Updated PDF metadata saved (${fmtSize(out.length)}) — click Download below!`, "success");
+      } catch (err) {
+        setStatus(statusEl, err.message || "Failed to update metadata.", "error");
+      }
+    });
+  }
+
+  /* =====================================================================
+     5e. INTERACTIVE INSERT BLANK PAGE STUDIO (Live Strip + Paper Patterns)
+     ===================================================================== */
+  function mountInsertBlankPage(tool, ctx) {
+    let currentFile = null, pdfBytes = null, origThumbs = [], origSizes = [];
+    let insertPos = 1; // 0 = before p1, 1 = after p1, etc.
+
+    ctx.body.innerHTML = `
+      <div class="form-grid" style="margin-bottom:10px">
+        <div class="field-group">
+          <label>Where to Insert</label>
+          <select id="ibMode" class="ctrl-select">
+            <option value="after" selected>After specific page #</option>
+            <option value="before">Before specific page #</option>
+            <option value="start">At the very start</option>
+            <option value="end">At the very end</option>
+            <option value="between">Between EVERY page</option>
+          </select>
+        </div>
+        <div class="field-group" id="ibPosWrap">
+          <label>Page #</label>
+          <input id="ibPos" type="number" min="1" value="1" class="ctrl-input" />
+        </div>
+        <div class="field-group">
+          <label>Blank Pages to Add</label>
+          <input id="ibCount" type="number" min="1" max="20" value="1" class="ctrl-input" />
+        </div>
+        <div class="field-group">
+          <label>Paper Size</label>
+          <select id="ibSize" class="ctrl-select">
+            <option value="match" selected>Match Adjacent Page</option>
+            <option value="A4">A4 (210 × 297 mm)</option>
+            <option value="Letter">Letter (8.5 × 11 in)</option>
+            <option value="Legal">Legal (8.5 × 14 in)</option>
+            <option value="A5">A5 (148 × 210 mm)</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label>Orientation</label>
+          <select id="ibOrient" class="ctrl-select">
+            <option value="match" selected>Match Adjacent Page</option>
+            <option value="portrait">Portrait</option>
+            <option value="landscape">Landscape</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label>Page Style / Pattern</label>
+          <select id="ibPattern" class="ctrl-select">
+            <option value="blank" selected>Plain Blank</option>
+            <option value="lined">Ruled Notebook Lines</option>
+            <option value="grid">Graph Grid</option>
+            <option value="dots">Dot Grid</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label>Paper Color</label>
+          <input id="ibColor" type="color" value="#ffffff" class="ctrl-color" style="width:100%;height:34px" />
+        </div>
+      </div>
+
+      <div class="split-summary-box" id="ibSummary">
+        Upload a PDF above to visually preview <strong>exact blank page positions</strong> live (click any page card to insert after it).
+      </div>
+      <div class="canvas-stage">
+        <div class="canvas-empty-msg" id="ibEmpty">Upload a PDF above to preview live page order with new blank pages highlighted.</div>
+        <div class="split-thumb-grid" id="ibGrid" style="display:none"></div>
+      </div>
+      <div class="studio-footer">
+        <div class="studio-status" id="ibStatus">Choose a PDF file above.</div>
+        <button type="button" class="btn-primary-green" id="ibRunBtn">⚙️ Create PDF with Blank Pages</button>
+      </div>
+    `;
+
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("ibStatus");
+
+    function buildPreviewPlan() {
+      const mode = el("ibMode").value;
+      const cnt = Math.max(1, Math.min(20, Number(el("ibCount").value) || 1));
+      const pNum = Math.max(1, Math.min(origThumbs.length || 1, Number(el("ibPos").value) || 1));
+      const plan = [];
+      const addBlanks = () => { for (let k = 0; k < cnt; k++) plan.push({ kind: "blank", refIdx: Math.min(origThumbs.length - 1, Math.max(0, pNum - 1)) }); };
+
+      if (mode === "start") addBlanks();
+      origThumbs.forEach((_, idx) => {
+        if (mode === "before" && idx === pNum - 1) addBlanks();
+        plan.push({ kind: "orig", origIdx: idx });
+        if (mode === "after" && idx === pNum - 1) addBlanks();
+        if (mode === "between" && idx < origThumbs.length - 1) {
+          for (let k = 0; k < cnt; k++) plan.push({ kind: "blank", refIdx: idx });
+        }
+      });
+      if (mode === "end") addBlanks();
+      return plan;
+    }
+
+    function blankPreviewStyle() {
+      const col = el("ibColor").value || "#ffffff";
+      const pat = el("ibPattern").value;
+      if (pat === "lined") return `background-color:${col};background-image:repeating-linear-gradient(to bottom, transparent, transparent 11px, rgba(37,99,235,0.28) 12px);`;
+      if (pat === "grid") return `background-color:${col};background-image:linear-gradient(to right, rgba(37,99,235,0.2) 1px, transparent 1px),linear-gradient(to bottom, rgba(37,99,235,0.2) 1px, transparent 1px);background-size:10px 10px;`;
+      if (pat === "dots") return `background-color:${col};background-image:radial-gradient(rgba(37,99,235,0.45) 1px, transparent 1px);background-size:10px 10px;`;
+      return `background-color:${col};`;
+    }
+
+    function renderPlan() {
+      const mode = el("ibMode").value;
+      el("ibPosWrap").hidden = !["after", "before"].includes(mode);
+      if (!origThumbs.length) {
+        el("ibGrid").style.display = "none";
+        el("ibEmpty").style.display = "flex";
+        return;
+      }
+      el("ibEmpty").style.display = "none";
+      el("ibGrid").style.display = "grid";
+      const plan = buildPreviewPlan();
+      const added = plan.filter((x) => x.kind === "blank").length;
+      const bStyle = blankPreviewStyle();
+      const patLabel = el("ibPattern").value;
+
+      el("ibSummary").innerHTML = `<strong>Original:</strong> ${origThumbs.length} page(s) &nbsp;→&nbsp; <strong>New Total:</strong> ${plan.length} page(s) <span class="split-part-pill">+${added} blank (${patLabel})</span> &nbsp;•&nbsp; <em>Click any original page card to move insert point there.</em>`;
+
+      const shown = plan.slice(0, 60);
+      el("ibGrid").innerHTML = shown.map((item, pos) => {
+        if (item.kind === "blank") {
+          return `<div class="thumb-card split-card blank-insert-card">
+            <div class="split-card-badge" style="background:rgba(15,138,72,0.14);color:#0f8a48">NEW #${pos + 1}</div>
+            <div class="split-thumb-wrap" style="${bStyle}border:2px dashed #0f8a48">
+              <span style="font-size:0.68rem;font-weight:800;color:#0f8a48">${patLabel.toUpperCase()}</span>
+            </div>
+            <div class="thumb-meta">Blank Page</div>
+          </div>`;
+        }
+        return `<div class="thumb-card split-card" data-orig="${item.origIdx}" style="cursor:pointer" title="Click to insert relative to Page ${item.origIdx + 1}">
+          <div class="split-card-badge">#${pos + 1}</div>
+          <div class="split-thumb-wrap"><img src="${origThumbs[item.origIdx]}" alt="Page ${item.origIdx + 1}" /></div>
+          <div class="thumb-meta">Page ${item.origIdx + 1}</div>
+        </div>`;
+      }).join("") + (plan.length > 60 ? `<div class="thumb-card" style="justify-content:center"><strong>+${plan.length - 60} more</strong></div>` : "");
+
+      el("ibGrid").querySelectorAll("[data-orig]").forEach((card) => {
+        card.addEventListener("click", () => {
+          const p = Number(card.dataset.orig) + 1;
+          el("ibPos").value = p;
+          if (!["after", "before"].includes(el("ibMode").value)) el("ibMode").value = "after";
+          renderPlan();
+        });
+      });
+    }
+
+    ["ibMode", "ibPos", "ibCount", "ibSize", "ibOrient", "ibPattern", "ibColor"].forEach((id) => {
+      el(id).addEventListener("input", renderPlan);
+      el(id).addEventListener("change", renderPlan);
+    });
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount");
+      if (rm) rm.innerHTML = "";
+      if (!files.length) { origThumbs = []; origSizes = []; pdfBytes = null; renderPlan(); return; }
+      try {
+        currentFile = files[0];
+        pdfBytes = await readBytes(currentFile);
+        setStatus(statusEl, "Rendering page thumbnails...");
+        const doc = await openPdfJs(pdfBytes);
+        origThumbs = []; origSizes = [];
+        for (let i = 1; i <= doc.numPages; i++) {
+          const c = document.createElement("canvas");
+          await renderPdfPage(doc, i, 0.34, c);
+          origThumbs.push(c.toDataURL("image/jpeg", 0.78));
+          const vp = (await doc.getPage(i)).getViewport({ scale: 1 });
+          origSizes.push([vp.width, vp.height]);
+        }
+        el("ibPos").max = doc.numPages;
+        insertPos = 1;
+        renderPlan();
+        setStatus(statusEl, `Loaded ${doc.numPages} page(s). Choose pattern & position to preview live!`, "success");
+      } catch (err) {
+        setStatus(statusEl, err.message || "Could not load PDF.", "error");
+      }
+    });
+
+    el("ibRunBtn").addEventListener("click", async () => {
+      if (!pdfBytes || !origThumbs.length) { setStatus(statusEl, "Upload a PDF first.", "error"); return; }
+      try {
+        const { PDFDocument, rgb } = ensurePdfLib();
+        const src = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+        const dst = await PDFDocument.create();
+        const plan = buildPreviewPlan();
+        const sizeMode = el("ibSize").value;
+        const orient = el("ibOrient").value;
+        const pattern = el("ibPattern").value;
+        const bg = hexToRgb01(el("ibColor").value || "#ffffff");
+
+        function getBlankSize(refIdx) {
+          let [w, h] = sizeMode === "match" ? (origSizes[refIdx] || PAGE_SIZES.A4) : (PAGE_SIZES[sizeMode] || PAGE_SIZES.A4);
+          const minD = Math.min(w, h), maxD = Math.max(w, h);
+          if (orient === "portrait") return [minD, maxD];
+          if (orient === "landscape") return [maxD, minD];
+          return [w, h];
+        }
+
+        for (const item of plan) {
+          if (item.kind === "orig") {
+            const [cp] = await dst.copyPages(src, [item.origIdx]);
+            dst.addPage(cp);
+          } else {
+            const [bw, bh] = getBlankSize(item.refIdx);
+            const pg = dst.addPage([bw, bh]);
+            if (bg.r < 0.999 || bg.g < 0.999 || bg.b < 0.999) {
+              pg.drawRectangle({ x: 0, y: 0, width: bw, height: bh, color: rgb(bg.r, bg.g, bg.b) });
+            }
+            const lineCol = rgb(0.55, 0.68, 0.92);
+            if (pattern === "lined") {
+              for (let y = bh - 48; y >= 40; y -= 24) {
+                pg.drawLine({ start: { x: 36, y }, end: { x: bw - 36, y }, thickness: 0.6, color: lineCol });
+              }
+            } else if (pattern === "grid") {
+              for (let x = 36; x <= bw - 36; x += 20) pg.drawLine({ start: { x, y: 36 }, end: { x, y: bh - 36 }, thickness: 0.45, color: lineCol });
+              for (let y = 36; y <= bh - 36; y += 20) pg.drawLine({ start: { x: 36, y }, end: { x: bw - 36, y }, thickness: 0.45, color: lineCol });
+            } else if (pattern === "dots") {
+              for (let x = 36; x <= bw - 36; x += 20) {
+                for (let y = 36; y <= bh - 36; y += 20) pg.drawCircle({ x, y, size: 0.9, color: lineCol });
+              }
+            }
+          }
+        }
+        const out = await dst.save({ useObjectStreams: true });
+        downloadBytes(out, `${baseName(currentFile.name)}-with-blank-pages.pdf`);
+        setStatus(statusEl, `Done! Created ${plan.length}-page PDF (${fmtSize(out.length)}) — click Download below!`, "success");
+      } catch (err) {
+        setStatus(statusEl, err.message || "Failed to insert blank pages.", "error");
+      }
+    });
+  }
+
+  /* =====================================================================
+     5f. FLATTEN PDF STUDIO (Inspect Layers + Standard vs Deep Flatten)
+     ===================================================================== */
+  function mountFlattenPdf(tool, ctx) {
+    let currentFile = null, pdfBytes = null, jsDoc = null, pageCount = 0, curPage = 1;
+    let fieldCount = 0, annotCount = 0;
+
+    ctx.body.innerHTML = `
+      <div class="crop-workspace">
+        <div class="crop-stage-card">
+          <div class="crop-stage-head">
+            <span>Live Flattened Preview</span>
+            <strong id="flPreviewTag">—</strong>
+          </div>
+          <div class="crop-canvas-wrap">
+            <div class="live-preview-placeholder" id="flPlaceholder">Upload a PDF above to inspect its interactive fields, annotations &amp; live preview.</div>
+            <canvas id="flCv" class="crop-result-cv" style="display:none"></canvas>
+          </div>
+          <div class="crop-nav-row" id="flNavRow" style="display:none">
+            <button type="button" class="tool-btn" id="flPrev">◀ Prev</button>
+            <span class="ctrl-label" id="flPageLbl" style="margin:0;min-width:90px">Page 1 / 1</span>
+            <button type="button" class="tool-btn" id="flNext">Next ▶</button>
+          </div>
+        </div>
+
+        <aside class="crop-side-panel">
+          <div class="crop-size-pill" id="flStats">
+            <strong>Interactive Fields:</strong> —<br />
+            <strong>Annotations / Links:</strong> —<br />
+            <strong>Pages / Size:</strong> —
+          </div>
+          <div class="field-group" style="margin:0">
+            <label>Flatten Mode</label>
+            <select id="flMode" class="ctrl-select">
+              <option value="deep" selected>Deep Flatten (Rasterize — locks forms, edits &amp; annotations)</option>
+              <option value="forms">Forms Only (Lossless — keeps sharp vector text)</option>
+            </select>
+          </div>
+          <div id="flDeepOpts">
+            <div class="field-group" style="margin-bottom:8px">
+              <label>Render Resolution (DPI)</label>
+              <select id="flDpi" class="ctrl-select">
+                <option value="150">150 DPI (Smaller File / Screen)</option>
+                <option value="200" selected>200 DPI (Balanced — Recommended)</option>
+                <option value="300">300 DPI (Print Quality / Larger)</option>
+              </select>
+            </div>
+            <div class="crop-margin-item" style="margin-bottom:8px">
+              <label><span>Image Quality</span><strong id="flQVal">88%</strong></label>
+              <input id="flQ" type="range" min="60" max="98" step="2" value="88" />
+            </div>
+            <label class="crop-check-row">
+              <input type="checkbox" id="flGray" />
+              <span>Convert to Black &amp; White (Grayscale)</span>
+            </label>
+          </div>
+          <div id="flFormOpts" hidden>
+            <label class="crop-check-row">
+              <input type="checkbox" id="flStripAnnots" />
+              <span>Also remove non-form annotations/comments</span>
+            </label>
+          </div>
+          <div class="sum-ai-note" style="margin:0">
+            <strong>Tip:</strong> Use <em>Deep Flatten</em> before sharing signed forms or invoices so nobody can edit text, move stamps, or change fields.
+          </div>
+        </aside>
+      </div>
+      <div class="studio-footer">
+        <div class="studio-status" id="flStatus">Choose a PDF file above.</div>
+        <button type="button" class="btn-primary-green" id="flRunBtn">⚙️ Create Flattened PDF</button>
+      </div>
+    `;
+
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("flStatus");
+
+    async function drawPage(pNum) {
+      if (!jsDoc) return;
+      curPage = Math.max(1, Math.min(pageCount, pNum));
+      const cv = el("flCv");
+      await renderPdfPage(jsDoc, curPage, 0.9, cv);
+      const isGray = el("flMode").value === "deep" && el("flGray").checked;
+      cv.style.filter = isGray ? "grayscale(100%)" : "none";
+      el("flPlaceholder").style.display = "none";
+      cv.style.display = "block";
+      el("flNavRow").style.display = "flex";
+      el("flPageLbl").textContent = `Page ${curPage} / ${pageCount}`;
+      el("flPreviewTag").textContent = el("flMode").value === "deep"
+        ? `Deep (${el("flDpi").value} DPI${isGray ? " • B&W" : ""})`
+        : "Forms Only (Vector)";
+    }
+
+    function syncModeUI() {
+      const deep = el("flMode").value === "deep";
+      el("flDeepOpts").hidden = !deep;
+      el("flFormOpts").hidden = deep;
+      if (jsDoc) drawPage(curPage);
+    }
+    el("flMode").addEventListener("change", syncModeUI);
+    el("flDpi").addEventListener("change", () => drawPage(curPage));
+    el("flGray").addEventListener("change", () => drawPage(curPage));
+    el("flQ").addEventListener("input", () => { el("flQVal").textContent = el("flQ").value + "%"; });
+    el("flPrev").addEventListener("click", () => drawPage(curPage - 1));
+    el("flNext").addEventListener("click", () => drawPage(curPage + 1));
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount");
+      if (rm) rm.innerHTML = "";
+      if (!files.length) { jsDoc = null; pdfBytes = null; el("flCv").style.display = "none"; el("flNavRow").style.display = "none"; el("flPlaceholder").style.display = "block"; return; }
+      try {
+        currentFile = files[0];
+        pdfBytes = await readBytes(currentFile);
+        const { PDFDocument, PDFName } = ensurePdfLib();
+        const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+        try { fieldCount = doc.getForm().getFields().length; } catch (_) { fieldCount = 0; }
+        annotCount = 0;
+        doc.getPages().forEach((pg) => {
+          try {
+            const ann = pg.node.lookupMaybe(PDFName.of("Annots"));
+            if (ann && typeof ann.size === "function") annotCount += ann.size();
+          } catch (_) {}
+        });
+        jsDoc = await openPdfJs(pdfBytes);
+        pageCount = jsDoc.numPages;
+        el("flStats").innerHTML =
+          `<strong>Interactive Fields:</strong> ${fieldCount}<br />` +
+          `<strong>Annotations / Links:</strong> ${annotCount}<br />` +
+          `<strong>Pages / Size:</strong> ${pageCount} pg • ${fmtSize(pdfBytes.length)}`;
+        syncModeUI();
+        setStatus(statusEl, `Inspected ${pageCount} page(s): ${fieldCount} form field(s), ${annotCount} annotation(s).`, "success");
+      } catch (err) {
+        setStatus(statusEl, err.message || "Could not inspect PDF.", "error");
+      }
+    });
+
+    el("flRunBtn").addEventListener("click", async () => {
+      if (!pdfBytes || !jsDoc) { setStatus(statusEl, "Upload a PDF file first.", "error"); return; }
+      try {
+        const { PDFDocument } = ensurePdfLib();
+        const mode = el("flMode").value;
+        let out;
+        if (mode === "forms") {
+          setStatus(statusEl, "Flattening form fields losslessly...");
+          const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+          try { doc.getForm().updateFieldAppearances(); } catch (_) {}
+          try { doc.getForm().flatten(); } catch (_) {}
+          if (el("flStripAnnots").checked) {
+            const { PDFName } = ensurePdfLib();
+            doc.getPages().forEach((pg) => { try { pg.node.delete(PDFName.of("Annots")); } catch (_) {} });
+          }
+          out = await doc.save({ useObjectStreams: true });
+        } else {
+          const dpi = Number(el("flDpi").value) || 200;
+          const q = (Number(el("flQ").value) || 88) / 100;
+          const isGray = el("flGray").checked;
+          const scale = dpi / 72;
+          const dst = await PDFDocument.create();
+          for (let i = 1; i <= pageCount; i++) {
+            setStatus(statusEl, `Deep flattening page ${i} / ${pageCount}...`);
+            const c = document.createElement("canvas");
+            await renderPdfPage(jsDoc, i, scale, c);
+            if (isGray) {
+              const gctx = c.getContext("2d");
+              const idata = gctx.getImageData(0, 0, c.width, c.height);
+              const d = idata.data;
+              for (let p = 0; p < d.length; p += 4) {
+                const v = Math.round(d[p] * 0.299 + d[p + 1] * 0.587 + d[p + 2] * 0.114);
+                d[p] = d[p + 1] = d[p + 2] = v;
+              }
+              gctx.putImageData(idata, 0, 0);
+            }
+            const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", q));
+            const img = await dst.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+            const vp1 = (await jsDoc.getPage(i)).getViewport({ scale: 1 });
+            const pg = dst.addPage([vp1.width, vp1.height]);
+            pg.drawImage(img, { x: 0, y: 0, width: vp1.width, height: vp1.height });
+          }
+          out = await dst.save({ useObjectStreams: true });
+        }
+        downloadBytes(out, `${baseName(currentFile.name)}-flattened.pdf`);
+        setStatus(statusEl, `Flattened ${pageCount} page(s) (${fmtSize(out.length)}) — click Download below!`, "success");
+      } catch (err) {
+        setStatus(statusEl, err.message || "Failed to flatten PDF.", "error");
+      }
+    });
+  }
+
+  /* =====================================================================
+     5g. FILL PDF FORMS STUDIO (Live Preview + All Field Types + Flatten)
+     ===================================================================== */
+  function mountFillForms(tool, ctx) {
+    let currentFile = null, pdfBytes = null, pdfDoc = null, jsDoc = null;
+    let pageCount = 1, curPage = 1, fieldsMeta = [], searchQ = "";
+    let redrawTimer = null;
+
+    ctx.body.innerHTML = `
+      <div class="crop-toolbar">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <button type="button" class="tool-btn" id="fmTodayBtn">📅 Fill Date Fields (Today)</button>
+          <button type="button" class="tool-btn" id="fmClearBtn">↺ Clear All Fields</button>
+          <label class="crop-check-row" style="margin-left:4px"><input type="checkbox" id="fmFlatten" /><span>Flatten (lock answers)</span></label>
+        </div>
+        <span class="sum-ai-badge" id="fmCountBadge">0 fields</span>
+      </div>
+
+      <div class="crop-workspace">
+        <div class="crop-stage-card">
+          <div class="crop-stage-head">
+            <span>Live Form Preview (updates as you fill)</span>
+            <strong id="fmPageInfo">—</strong>
+          </div>
+          <div class="crop-canvas-wrap">
+            <div class="live-preview-placeholder" id="fmPlaceholder">Upload a fillable PDF above to preview &amp; fill fields live.</div>
+            <canvas id="fmCv" class="crop-result-cv" style="display:none"></canvas>
+          </div>
+          <div class="crop-nav-row" id="fmNavRow" style="display:none">
+            <button type="button" class="tool-btn" id="fmPrev">◀ Prev</button>
+            <span class="ctrl-label" id="fmPageLbl" style="margin:0;min-width:90px">Page 1 / 1</span>
+            <button type="button" class="tool-btn" id="fmNext">Next ▶</button>
+          </div>
+        </div>
+
+        <aside class="crop-side-panel" style="max-height:560px;overflow-y:auto">
+          <input type="text" id="fmSearch" class="ctrl-input" placeholder="Search form fields..." style="display:none" />
+          <div id="fmFieldsWrap" class="studio-subtitle">Choose a fillable PDF above to inspect &amp; fill its fields.</div>
+        </aside>
+      </div>
+
+      <div class="studio-footer">
+        <div class="studio-status" id="fmStatus">Choose a PDF file above.</div>
+        <button type="button" class="btn-primary-green" id="fmSaveBtn">⚙️ Create Filled PDF</button>
+      </div>
+    `;
+
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("fmStatus");
+
+    function updateProgressBadge() {
+      if (!fieldsMeta.length) { el("fmCountBadge").textContent = "0 fields"; return; }
+      let filled = 0;
+      fieldsMeta.forEach((fm) => {
+        if (fm.type === "check" && fm.val) filled++;
+        else if (fm.val && String(fm.val).trim()) filled++;
+      });
+      el("fmCountBadge").textContent = `${filled} / ${fieldsMeta.length} filled`;
+    }
+
+    async function applyValuesToDoc(flatten) {
+      if (!pdfDoc) return null;
+      const form = pdfDoc.getForm();
+      const fields = form.getFields();
+      fieldsMeta.forEach((fm) => {
+        const f = fields[fm.idx];
+        if (!f) return;
+        try {
+          if (fm.type === "check") {
+            if (fm.val && typeof f.check === "function") f.check();
+            else if (!fm.val && typeof f.uncheck === "function") f.uncheck();
+          } else if ((fm.type === "dropdown" || fm.type === "radio" || fm.type === "list") && typeof f.select === "function") {
+            if (fm.val) f.select(fm.val);
+          } else if (typeof f.setText === "function") {
+            f.setText(String(fm.val ?? ""));
+          }
+        } catch (_) {}
+      });
+      try { form.updateFieldAppearances(); } catch (_) {}
+      if (flatten) {
+        const { PDFDocument } = ensurePdfLib();
+        const cloned = await PDFDocument.load(await pdfDoc.save());
+        try { cloned.getForm().updateFieldAppearances(); cloned.getForm().flatten(); } catch (_) {}
+        return await cloned.save({ useObjectStreams: true });
+      }
+      return await pdfDoc.save({ useObjectStreams: true });
+    }
+
+    async function refreshLiveCanvas() {
+      if (!pdfDoc) return;
+      try {
+        const bytes = await applyValuesToDoc(false);
+        const tmpDoc = await openPdfJs(bytes);
+        jsDoc = tmpDoc;
+        await renderPdfPage(jsDoc, Math.min(curPage, jsDoc.numPages), 0.9, el("fmCv"));
+        el("fmPlaceholder").style.display = "none";
+        el("fmCv").style.display = "block";
+        el("fmNavRow").style.display = "flex";
+        el("fmPageLbl").textContent = `Page ${curPage} / ${pageCount}`;
+        el("fmPageInfo").textContent = el("fmFlatten").checked ? "Will lock values" : "Editable PDF";
+      } catch (_) {}
+    }
+
+    function scheduleLivePreview() {
+      clearTimeout(redrawTimer);
+      redrawTimer = setTimeout(refreshLiveCanvas, 260);
+    }
+
+    function renderFieldsList() {
+      const wrap = el("fmFieldsWrap");
+      if (!fieldsMeta.length) {
+        el("fmSearch").style.display = "none";
+        wrap.innerHTML = `<div class="sum-ai-note" style="margin:0">
+          <strong>No interactive form fields detected.</strong><br />
+          This PDF is a flat/non-fillable form. You can type directly anywhere on it using <a href="#/edit-pdf">Edit PDF</a> or add your signature with <a href="#/sign-pdf">Sign PDF</a>!
+        </div>`;
+        updateProgressBadge();
+        return;
+      }
+      el("fmSearch").style.display = fieldsMeta.length > 5 ? "block" : "none";
+      const q = searchQ.trim().toLowerCase();
+      const visible = q ? fieldsMeta.filter((fm) => fm.name.toLowerCase().includes(q)) : fieldsMeta;
+
+      wrap.innerHTML = visible.length ? visible.map((fm) => {
+        const safeName = esc(fm.name);
+        if (fm.type === "check") {
+          return `<label class="crop-check-row" style="padding:7px 9px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-bottom:7px"><input type="checkbox" data-fidx="${fm.idx}" ${fm.val ? "checked" : ""} /><span>${safeName}</span></label>`;
+        }
+        if (fm.type === "dropdown" || fm.type === "radio" || fm.type === "list") {
+          return `<div class="field-group" style="margin-bottom:8px"><label>${safeName} <span class="sum-pg-badge">${fm.type}</span></label><select class="ctrl-select" data-fidx="${fm.idx}"><option value="">— Select —</option>${fm.options.map((o) => `<option value="${esc(o)}" ${o === fm.val ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`;
+        }
+        if (fm.multiline) {
+          return `<div class="field-group" style="margin-bottom:8px"><label>${safeName}</label><textarea class="ctrl-textarea" rows="3" data-fidx="${fm.idx}">${esc(fm.val)}</textarea></div>`;
+        }
+        return `<div class="field-group" style="margin-bottom:8px"><label>${safeName}</label><input type="text" class="ctrl-input" data-fidx="${fm.idx}" value="${esc(fm.val)}" /></div>`;
+      }).join("") : `<div class="studio-subtitle">No fields match "${esc(searchQ)}".</div>`;
+
+      wrap.querySelectorAll("[data-fidx]").forEach((inp) => {
+        const handler = () => {
+          const fm = fieldsMeta.find((x) => x.idx === Number(inp.dataset.fidx));
+          if (!fm) return;
+          fm.val = inp.type === "checkbox" ? inp.checked : inp.value;
+          updateProgressBadge();
+          scheduleLivePreview();
+        };
+        inp.addEventListener("input", handler);
+        inp.addEventListener("change", handler);
+      });
+      updateProgressBadge();
+    }
+
+    el("fmSearch").addEventListener("input", (e) => { searchQ = e.target.value; renderFieldsList(); });
+    el("fmFlatten").addEventListener("change", () => {
+      el("fmPageInfo").textContent = el("fmFlatten").checked ? "Will lock values" : "Editable PDF";
+    });
+    el("fmPrev").addEventListener("click", () => { if (jsDoc && curPage > 1) { curPage--; refreshLiveCanvas(); } });
+    el("fmNext").addEventListener("click", () => { if (jsDoc && curPage < pageCount) { curPage++; refreshLiveCanvas(); } });
+    el("fmClearBtn").addEventListener("click", () => {
+      fieldsMeta.forEach((fm) => { fm.val = fm.type === "check" ? false : ""; });
+      renderFieldsList();
+      scheduleLivePreview();
+    });
+    el("fmTodayBtn").addEventListener("click", () => {
+      const today = new Date().toISOString().slice(0, 10);
+      let hit = 0;
+      fieldsMeta.forEach((fm) => {
+        if (fm.type === "text" && /date/i.test(fm.name)) { fm.val = today; hit++; }
+      });
+      renderFieldsList();
+      scheduleLivePreview();
+      window.showToast(hit ? `Filled ${hit} date field(s) with ${today}` : "No field names containing 'date' found.");
+    });
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount");
+      if (rm) rm.innerHTML = "";
+      if (!files.length) { pdfDoc = null; jsDoc = null; fieldsMeta = []; el("fmCv").style.display = "none"; el("fmNavRow").style.display = "none"; el("fmPlaceholder").style.display = "block"; renderFieldsList(); return; }
+      try {
+        currentFile = files[0];
+        pdfBytes = await readBytes(currentFile);
+        const { PDFDocument } = ensurePdfLib();
+        pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+        pageCount = pdfDoc.getPageCount();
+        curPage = 1;
+        searchQ = "";
+        el("fmSearch").value = "";
+        let fields = [];
+        try { fields = pdfDoc.getForm().getFields(); } catch (_) { fields = []; }
+        fieldsMeta = fields.map((f, idx) => {
+          const name = f.getName();
+          const ctor = f.constructor ? f.constructor.name : "";
+          if (typeof f.isChecked === "function") return { idx, name, type: "check", val: !!f.isChecked() };
+          if (typeof f.getOptions === "function") {
+            const opts = f.getOptions() || [];
+            const sel = typeof f.getSelected === "function" ? f.getSelected() : "";
+            const val = Array.isArray(sel) ? (sel[0] || "") : (sel || "");
+            const type = /Radio/i.test(ctor) ? "radio" : /OptionList/i.test(ctor) ? "list" : "dropdown";
+            return { idx, name, type, options: opts, val };
+          }
+          const isMulti = typeof f.isMultiline === "function" ? !!f.isMultiline() : false;
+          return { idx, name, type: "text", multiline: isMulti, val: typeof f.getText === "function" ? (f.getText() || "") : "" };
+        });
+        renderFieldsList();
+        await refreshLiveCanvas();
+        setStatus(statusEl, fieldsMeta.length ? `Loaded ${fieldsMeta.length} fillable field(s) across ${pageCount} page(s).` : "No AcroForm fields found — try Edit PDF instead!", fieldsMeta.length ? "success" : "");
+      } catch (err) {
+        pdfDoc = null; fieldsMeta = [];
+        setStatus(statusEl, err.message || "Could not load PDF form.", "error");
+      }
+    });
+
+    el("fmSaveBtn").addEventListener("click", async () => {
+      if (!pdfDoc) { setStatus(statusEl, "Upload a fillable PDF first.", "error"); return; }
+      try {
+        const out = await applyValuesToDoc(el("fmFlatten").checked);
+        downloadBytes(out, `${baseName(currentFile.name)}-filled.pdf`);
+        setStatus(statusEl, `Filled PDF ready (${fmtSize(out.length)}) — click Download below!`, "success");
+      } catch (err) {
+        setStatus(statusEl, err.message || "Could not save form values.", "error");
       }
     });
   }
@@ -7079,6 +8532,11 @@
       const id = tool.id;
       if (id === "edit-pdf" || id === "annotate-pdf") return mountEditPdf(tool, ctx);
       if (id === "crop-pdf") return mountCropPdf(tool, ctx);
+      if (id === "resize-pdf-pages") return mountResizePdf(tool, ctx);
+      if (id === "edit-pdf-metadata") return mountMetadataPdf(tool, ctx);
+      if (id === "insert-blank-page") return mountInsertBlankPage(tool, ctx);
+      if (id === "flatten-pdf") return mountFlattenPdf(tool, ctx);
+      if (id === "pdf-forms") return mountFillForms(tool, ctx);
       if (id === "merge-pdf" || id === "alternate-mix-pdfs") return mountMerge(tool, ctx);
       if (id === "split-pdf" || id === "split-every-page") return mountSplit(tool, ctx);
       if (["remove-pdf-pages", "extract-pdf-pages", "rearrange-pdf-pages", "organize-pdf", "assemble-pdf"].includes(id)) return mountPageOrganizer(tool, ctx);
@@ -7093,7 +8551,7 @@
       if (["pdf-to-jpg", "pdf-to-png", "pdf-to-images-zip", "pdf-snapshot", "extract-pdf-images"].includes(id)) return mountPdfToImages(tool, ctx);
       if (id === "ai-summarizer") return mountPdfSummarizer(tool, ctx);
       if (["pdf-ocr", "pdf-to-word", "pdf-to-excel", "translate-pdf"].includes(id)) return mountTextExtractor(tool, ctx);
-      if (["pdf-info", "compare-pdfs", "unlock-pdf", "pdf-forms"].includes(id)) return mountInfoCompare(tool, ctx);
+      if (["pdf-info", "compare-pdfs", "unlock-pdf"].includes(id)) return mountInfoCompare(tool, ctx);
       if (["compress-image-kb", "image-resizer", "image-to-webp", "png-to-jpg", "rotate-flip-image"].includes(id)) return mountImageTool(tool, ctx);
       if (["passport-photo-maker", "exam-signature-resizer"].includes(id)) return mountPassportStudio(tool, ctx);
       if (["pdf-overlay", "pages-per-sheet", "halve-pdf-pages", "search-pdf", "view-pdf", "print-pdf", "photo-collage", "create-card", "xml-to-pdf", "validate-e-invoice"].includes(id)) return mountExtraTool(tool, ctx);

@@ -3813,3 +3813,117 @@ input[type="range"] {
 .field-group[hidden] {
   display: none !important;
 }
+
+/* Metadata Live Card & Organizer Enhancements */
+.meta-live-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.meta-live-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.79rem;
+}
+
+.meta-live-row:last-child {
+  border-bottom: none;
+}
+
+.meta-live-row.meta-changed {
+  background: rgba(37, 99, 235, 0.06);
+  border-radius: 5px;
+  padding-inline: 6px;
+}
+
+.meta-lbl {
+  font-weight: 700;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.meta-val {
+  color: var(--text);
+  font-weight: 600;
+  text-align: right;
+  word-break: break-word;
+}
+
+.meta-tag {
+  font-style: normal;
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: var(--primary);
+  background: rgba(37, 99, 235, 0.14);
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-left: 4px;
+}
+
+.org-zoom-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.org-zoom-row input[type="range"] {
+  width: 90px;
+  accent-color: var(--primary);
+}
+
+.thumb-card.dragging {
+  opacity: 0.45;
+  transform: scale(0.96);
+}
+
+.thumb-card.drag-target {
+  border: 2px dashed var(--primary) !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+}
+
+.thumb-card[draggable="true"] {
+  cursor: grab;
+}
+
+.thumb-card[draggable="true"]:active {
+  cursor: grabbing;
+}
+
+.org-zoom-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  background: rgba(15, 23, 42, 0.78);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  gap: 12px;
+}
+
+.org-zoom-modal img {
+  max-width: 92vw;
+  max-height: 80vh;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+
+.org-zoom-modal button {
+  padding: 8px 20px;
+  border-radius: 99px;
+  border: none;
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 800;
+  cursor: pointer;
+}
