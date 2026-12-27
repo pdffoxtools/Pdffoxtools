@@ -920,14 +920,85 @@
             </button>
           </div>
           <div class="info-tab-pane" data-info-pane="manual">
-            <div class="faq-q">${escapeHtml(howQ)}</div>
-            <div class="faq-a">${escapeHtml(toolDisplayDesc(tool))}</div>
-            <ol class="manual-steps">
-              <li>${escapeHtml(t("manualStep1"))}</li>
-              <li>${escapeHtml(t("manualStep2"))}</li>
-              <li>${escapeHtml(t("manualStep3"))}</li>
-            </ol>
-            <p class="faq-a">${escapeHtml(t("manualTip"))}</p>
+            ${(() => {
+              const g = (window.PDFFOX_GUIDES && typeof window.PDFFOX_GUIDES.getGuide === "function")
+                ? window.PDFFOX_GUIDES.getGuide(tool)
+                : null;
+              if (!g) {
+                return `
+                  <div class="faq-q">${escapeHtml(howQ)}</div>
+                  <div class="faq-a">${escapeHtml(toolDisplayDesc(tool))}</div>
+                  <ol class="manual-steps">
+                    <li>${escapeHtml(t("manualStep1"))}</li>
+                    <li>${escapeHtml(t("manualStep2"))}</li>
+                    <li>${escapeHtml(t("manualStep3"))}</li>
+                  </ol>
+                  <p class="faq-a">${escapeHtml(t("manualTip"))}</p>`;
+              }
+              return `
+                <div class="guide-section">
+                  <h2 class="guide-h2">About ${escapeHtml(tool.name)} &amp; Complete User Guide</h2>
+                  <p class="guide-p">${escapeHtml(g.intro)}</p>
+                  <p class="guide-p">${escapeHtml(tool.name)} runs directly inside your modern web browser using client-side libraries with <strong>zero server uploads, zero login, and zero watermarks</strong>. Whether you are a student preparing exam documents, a business owner issuing bills, or an office professional organizing PDF packets, your files stay strictly on your own device from start to finish.</p>
+                </div>
+
+                <div class="guide-section">
+                  <h3 class="guide-h3">Step-by-Step Manual: How to Use ${escapeHtml(tool.name)}</h3>
+                  <ol class="guide-steps-list">
+                    ${g.steps.map((st, idx) => `<li><span class="guide-step-num">${idx + 1}</span><span>${escapeHtml(st)}</span></li>`).join("")}
+                  </ol>
+                </div>
+
+                <div class="guide-two-col">
+                  <div class="guide-card">
+                    <h3 class="guide-h3">Key Features</h3>
+                    <ul class="guide-ul">
+                      ${g.features.map((f) => `<li>${escapeHtml(f)}</li>`).join("")}
+                    </ul>
+                  </div>
+                  <div class="guide-card">
+                    <h3 class="guide-h3">Popular Use Cases</h3>
+                    <ul class="guide-ul">
+                      ${g.useCases.map((u) => `<li>${escapeHtml(u)}</li>`).join("")}
+                    </ul>
+                  </div>
+                </div>
+
+                <div class="guide-section">
+                  <h3 class="guide-h3">Best Practices &amp; Practical Tips</h3>
+                  <ul class="guide-ul">
+                    ${g.tips.map((tp) => `<li>${escapeHtml(tp)}</li>`).join("")}
+                  </ul>
+                </div>
+
+                <div class="guide-section">
+                  <h3 class="guide-h3">Common Issues &amp; Troubleshooting</h3>
+                  <div class="guide-faq-list">
+                    ${g.troubleshoot.map((tr) => `
+                      <details class="guide-faq-item" open>
+                        <summary>${escapeHtml(tr.q)}</summary>
+                        <p>${escapeHtml(tr.a)}</p>
+                      </details>`).join("")}
+                  </div>
+                </div>
+
+                <div class="guide-section">
+                  <h3 class="guide-h3">Frequently Asked Questions (FAQ)</h3>
+                  <div class="guide-faq-list">
+                    ${g.faqs.map((fq) => `
+                      <details class="guide-faq-item" open>
+                        <summary>${escapeHtml(fq.q)}</summary>
+                        <p>${escapeHtml(fq.a)}</p>
+                      </details>`).join("")}
+                  </div>
+                </div>
+
+                <div class="guide-note-box">
+                  <strong>100% Local Privacy &amp; Honest Transparency:</strong> ${escapeHtml(t("faqSafeA"))} No account is required, and closing or refreshing your browser tab clears your document from working memory automatically.
+                  <div style="margin-top:8px"><a href="tools/${escapeHtml(tool.id)}.html" style="color:var(--primary);font-weight:700">Open full printable ${escapeHtml(tool.name)} guide &amp; FAQ page &rarr;</a></div>
+                </div>
+              `;
+            })()}
           </div>
           <div class="info-tab-pane" data-info-pane="security" hidden>
             <div class="faq-q">${escapeHtml(t("faqSafeQ"))}</div>

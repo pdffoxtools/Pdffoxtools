@@ -4338,3 +4338,149 @@ input[type="range"] {
     grid-template-columns: 1fr;
   }
 }
+
+/* Rich AdSense-Safe Tool User Manuals & FAQs */
+.guide-section {
+  margin-bottom: 18px;
+}
+
+.guide-h2 {
+  font-size: 1.18rem;
+  font-weight: 800;
+  color: var(--text);
+  margin-bottom: 8px;
+  letter-spacing: -0.01em;
+}
+
+.guide-h3 {
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--primary);
+  margin-bottom: 8px;
+}
+
+.guide-p {
+  font-size: 0.93rem;
+  line-height: 1.66;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+
+.guide-steps-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+
+.guide-steps-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 0.91rem;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.guide-step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.guide-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.guide-card {
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.guide-ul {
+  margin: 0 0 0 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.guide-faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guide-faq-item {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 10px 13px;
+  background: var(--bg-soft);
+}
+
+.guide-faq-item summary {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+}
+
+.guide-faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.guide-faq-item summary::before {
+  content: "+ ";
+  color: var(--primary);
+  font-weight: 800;
+}
+
+.guide-faq-item[open] summary::before {
+  content: "− ";
+}
+
+.guide-faq-item p {
+  margin: 6px 0 0 14px;
+  font-size: 0.89rem;
+  line-height: 1.58;
+  color: var(--text-muted);
+}
+
+.guide-note-box {
+  background: rgba(5, 150, 105, 0.08);
+  border: 1.5px solid rgba(5, 150, 105, 0.35);
+  border-radius: 10px;
+  padding: 12px 15px;
+  font-size: 0.89rem;
+  line-height: 1.56;
+  color: var(--text);
+}
+
+@media (max-width: 720px) {
+  .guide-two-col {
+    grid-template-columns: 1fr;
+  }
+}
