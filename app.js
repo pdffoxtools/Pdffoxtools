@@ -704,7 +704,7 @@
     const navAll = document.getElementById("navAllTools");
     if (navAll) navAll.classList.remove("active");
 
-    const wideTools = ["edit-pdf", "create-invoice", "create-e-invoice", "compare-pdfs", "rearrange-pdf-pages", "organize-pdf", "remove-pdf-pages", "extract-pdf-pages", "passport-photo-maker", "photo-collage"];
+    const wideTools = ["edit-pdf", "crop-pdf", "create-invoice", "create-e-invoice", "compare-pdfs", "rearrange-pdf-pages", "organize-pdf", "remove-pdf-pages", "extract-pdf-pages", "passport-photo-maker", "photo-collage"];
     const wideClass = wideTools.includes(tool.id) ? "tool-page-wide" : "";
 
     const howQ = (state.lang === "hi" || state.lang === "mr")

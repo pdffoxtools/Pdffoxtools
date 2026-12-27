@@ -1434,6 +1434,724 @@
   }
 
   /* =====================================================================
+     5b. INTERACTIVE CROP PDF STUDIO (Drag/Resize Box + Auto-Trim + Live Result)
+     ===================================================================== */
+  function mountCropPdf(tool, ctx) {
+    const PT_PER_MM = 72 / 25.4;
+    const PT_PER_IN = 72;
+    const MIN_KEEP_PT = 24;
+
+    let currentFile = null;
+    let pdfBytes = null;
+    let jsDoc = null;
+    let pageCount = 0;
+    let curPage = 1;
+    let viewMode = "edit"; // edit | result
+    let unit = "mm";       // mm | pt | in | pct
+    let lockUniform = false;
+    let applyScope = "all"; // all | current | even | odd | range
+    let cropMethod = "lossless"; // lossless | hard
+    let rangeStr = "";
+    let pageSizesPt = [];   // visual { width, height } per page (1-indexed -> i-1)
+    let pageCropsPt = [];   // per-page { t, b, l, r } in visual PDF points
+    let dragState = null;
+    let curRenderScale = 1;
+
+    ctx.body.innerHTML = `
+      <div class="crop-toolbar">
+        <div class="crop-mode-group">
+          <button type="button" class="crop-mode-btn active" data-crop-view="edit">✏️ Edit Crop Box</button>
+          <button type="button" class="crop-mode-btn" data-crop-view="result">👁 Live Cropped Preview</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <label class="ctrl-label" style="margin:0;display:inline-flex;align-items:center;gap:5px">
+            Units:
+            <select id="crUnit" class="ctrl-select" style="padding:4px 8px;min-width:74px">
+              <option value="mm" selected>mm</option>
+              <option value="pt">pt</option>
+              <option value="in">inch</option>
+              <option value="pct">%</option>
+            </select>
+          </label>
+          <span class="ctrl-label" style="margin:0;color:var(--badge-green)">Drag corners or draw box!</span>
+        </div>
+      </div>
+
+      <div class="crop-presets-row">
+        <button type="button" class="crop-chip highlight" data-cr-preset="auto">✨ Auto-Trim White Margins</button>
+        <button type="button" class="crop-chip" data-cr-preset="reset">↺ Reset Full Page</button>
+        <button type="button" class="crop-chip" data-cr-preset="s5">5mm Margin</button>
+        <button type="button" class="crop-chip" data-cr-preset="s12">12mm Margin</button>
+        <button type="button" class="crop-chip" data-cr-preset="s20">20mm Margin</button>
+        <button type="button" class="crop-chip" data-cr-preset="half-l">Left Half</button>
+        <button type="button" class="crop-chip" data-cr-preset="half-r">Right Half</button>
+        <button type="button" class="crop-chip" data-cr-preset="half-t">Top Half</button>
+        <button type="button" class="crop-chip" data-cr-preset="half-b">Bottom Half</button>
+        <button type="button" class="crop-chip" data-cr-preset="r-sq">1:1 Square</button>
+        <button type="button" class="crop-chip" data-cr-preset="r-16-9">16:9</button>
+        <button type="button" class="crop-chip" data-cr-preset="r-a4">A4 Ratio</button>
+      </div>
+
+      <div class="crop-workspace">
+        <div class="crop-stage-card">
+          <div class="crop-stage-head">
+            <span id="crStageHint">Drag edges/corners to adjust, drag inside to move, or drag outside to draw a new crop box.</span>
+            <strong id="crLiveDims">—</strong>
+          </div>
+          <div class="crop-canvas-wrap" id="crCanvasWrap">
+            <div class="live-preview-placeholder" id="crPlaceholder">Choose a PDF file above to start cropping visually with your mouse or touch.</div>
+            <div class="crop-stack" id="crStack" style="display:none">
+              <canvas id="crBaseCv" class="crop-base"></canvas>
+              <canvas id="crOvCv" class="crop-ov"></canvas>
+            </div>
+            <canvas id="crResultCv" class="crop-result-cv" style="display:none"></canvas>
+          </div>
+          <div class="crop-nav-row" id="crNavRow" style="display:none">
+            <button type="button" class="tool-btn" id="crPrevBtn">◀ Prev</button>
+            <span class="ctrl-label" id="crPageLbl" style="margin:0;min-width:90px">Page 1 / 1</span>
+            <button type="button" class="tool-btn" id="crNextBtn">Next ▶</button>
+            <button type="button" class="tool-btn" id="crCopyAllBtn" title="Copy current page crop box to every page">Copy Crop to All Pages</button>
+          </div>
+        </div>
+
+        <aside class="crop-side-panel">
+          <div class="crop-size-pill" id="crSizeInfo">
+            <strong>Original:</strong> —<br />
+            <strong>After Crop:</strong> —
+          </div>
+
+          <div class="crop-margins-grid">
+            <div class="crop-margin-item">
+              <label for="crTop"><span>Top</span><span id="crTopUnit">mm</span></label>
+              <input id="crTop" type="number" step="0.5" min="0" value="0" />
+              <input id="crTopRng" type="range" min="0" max="100" step="0.5" value="0" />
+            </div>
+            <div class="crop-margin-item">
+              <label for="crBot"><span>Bottom</span><span id="crBotUnit">mm</span></label>
+              <input id="crBot" type="number" step="0.5" min="0" value="0" />
+              <input id="crBotRng" type="range" min="0" max="100" step="0.5" value="0" />
+            </div>
+            <div class="crop-margin-item">
+              <label for="crLeft"><span>Left</span><span id="crLeftUnit">mm</span></label>
+              <input id="crLeft" type="number" step="0.5" min="0" value="0" />
+              <input id="crLeftRng" type="range" min="0" max="100" step="0.5" value="0" />
+            </div>
+            <div class="crop-margin-item">
+              <label for="crRight"><span>Right</span><span id="crRightUnit">mm</span></label>
+              <input id="crRight" type="number" step="0.5" min="0" value="0" />
+              <input id="crRightRng" type="range" min="0" max="100" step="0.5" value="0" />
+            </div>
+          </div>
+
+          <label class="crop-check-row">
+            <input type="checkbox" id="crLock" />
+            <span>Lock all 4 margins equally</span>
+          </label>
+
+          <div class="field-group" style="margin:0">
+            <label>Apply Crop To</label>
+            <select id="crScope" class="ctrl-select">
+              <option value="all" selected>All pages</option>
+              <option value="current">Current page only</option>
+              <option value="odd">Odd pages (1, 3, 5...)</option>
+              <option value="even">Even pages (2, 4, 6...)</option>
+              <option value="range">Custom page range</option>
+            </select>
+          </div>
+          <div class="field-group" id="crRangeWrap" style="margin:0" hidden>
+            <label>Pages (e.g. 1-3, 5)</label>
+            <input id="crRange" class="ctrl-input" placeholder="e.g. 1-3, 5" />
+          </div>
+
+          <div class="field-group" style="margin:0">
+            <label>Crop Method</label>
+            <select id="crMethod" class="ctrl-select">
+              <option value="lossless" selected>Lossless (CropBox + MediaBox)</option>
+              <option value="hard">Hard Crop (Clip &amp; Remove Outside Area)</option>
+            </select>
+          </div>
+        </aside>
+      </div>
+
+      <div class="studio-footer">
+        <div class="studio-status" id="crStatus">Choose a PDF file above.</div>
+        <button type="button" class="btn-primary-green" id="crApplyBtn">⚙️ Create Cropped PDF</button>
+      </div>
+    `;
+
+    const baseCv = ctx.body.querySelector("#crBaseCv");
+    const ovCv = ctx.body.querySelector("#crOvCv");
+    const resCv = ctx.body.querySelector("#crResultCv");
+    const stack = ctx.body.querySelector("#crStack");
+    const ph = ctx.body.querySelector("#crPlaceholder");
+    const navRow = ctx.body.querySelector("#crNavRow");
+    const pageLbl = ctx.body.querySelector("#crPageLbl");
+    const stageHint = ctx.body.querySelector("#crStageHint");
+    const liveDims = ctx.body.querySelector("#crLiveDims");
+    const sizeInfo = ctx.body.querySelector("#crSizeInfo");
+    const statusEl = ctx.body.querySelector("#crStatus");
+
+    const inputs = {
+      t: ctx.body.querySelector("#crTop"),
+      b: ctx.body.querySelector("#crBot"),
+      l: ctx.body.querySelector("#crLeft"),
+      r: ctx.body.querySelector("#crRight")
+    };
+    const ranges = {
+      t: ctx.body.querySelector("#crTopRng"),
+      b: ctx.body.querySelector("#crBotRng"),
+      l: ctx.body.querySelector("#crLeftRng"),
+      r: ctx.body.querySelector("#crRightRng")
+    };
+    const unitLbls = ["crTopUnit", "crBotUnit", "crLeftUnit", "crRightUnit"].map((id) => ctx.body.querySelector("#" + id));
+
+    function getCurSize() {
+      return pageSizesPt[curPage - 1] || { width: 595.28, height: 841.89 };
+    }
+    function getCurCrop() {
+      if (!pageCropsPt[curPage - 1]) pageCropsPt[curPage - 1] = { t: 0, b: 0, l: 0, r: 0 };
+      return pageCropsPt[curPage - 1];
+    }
+    function clampCrop(c, sz) {
+      const w = sz.width, h = sz.height;
+      let l = Math.max(0, Math.min(w - MIN_KEEP_PT, Number(c.l) || 0));
+      let r = Math.max(0, Math.min(w - l - MIN_KEEP_PT, Number(c.r) || 0));
+      let t = Math.max(0, Math.min(h - MIN_KEEP_PT, Number(c.t) || 0));
+      let b = Math.max(0, Math.min(h - t - MIN_KEEP_PT, Number(c.b) || 0));
+      return { t, b, l, r };
+    }
+    function ptToUnit(ptVal, axisLen) {
+      if (unit === "mm") return ptVal / PT_PER_MM;
+      if (unit === "in") return ptVal / PT_PER_IN;
+      if (unit === "pct") return axisLen ? (ptVal / axisLen) * 100 : 0;
+      return ptVal;
+    }
+    function unitToPt(uVal, axisLen) {
+      const n = Number(uVal) || 0;
+      if (unit === "mm") return n * PT_PER_MM;
+      if (unit === "in") return n * PT_PER_IN;
+      if (unit === "pct") return (n / 100) * axisLen;
+      return n;
+    }
+    function fmtPair(wPt, hPt) {
+      if (unit === "mm") return `${(wPt / PT_PER_MM).toFixed(1)} × ${(hPt / PT_PER_MM).toFixed(1)} mm`;
+      if (unit === "in") return `${(wPt / PT_PER_IN).toFixed(2)} × ${(hPt / PT_PER_IN).toFixed(2)} in`;
+      if (unit === "pct") return `${Math.round((wPt / getCurSize().width) * 100)}% × ${Math.round((hPt / getCurSize().height) * 100)}%`;
+      return `${Math.round(wPt)} × ${Math.round(hPt)} pt`;
+    }
+
+    function syncInputsFromCrop() {
+      const sz = getCurSize();
+      const c = clampCrop(getCurCrop(), sz);
+      pageCropsPt[curPage - 1] = c;
+      const uText = unit === "pct" ? "%" : unit;
+      unitLbls.forEach((el) => { if (el) el.textContent = uText; });
+      const dec = unit === "in" ? 2 : unit === "pt" ? 0 : 1;
+      const step = unit === "in" ? "0.05" : unit === "pt" ? "1" : "0.5";
+
+      [["t", sz.height], ["b", sz.height], ["l", sz.width], ["r", sz.width]].forEach(([k, len]) => {
+        const val = ptToUnit(c[k], len);
+        const maxU = ptToUnit(Math.max(0, len - MIN_KEEP_PT), len);
+        inputs[k].step = step;
+        inputs[k].value = val.toFixed(dec);
+        ranges[k].step = step;
+        ranges[k].max = maxU.toFixed(dec);
+        ranges[k].value = Math.min(maxU, val).toFixed(dec);
+      });
+
+      const nw = Math.max(MIN_KEEP_PT, sz.width - c.l - c.r);
+      const nh = Math.max(MIN_KEEP_PT, sz.height - c.t - c.b);
+      liveDims.textContent = fmtPair(nw, nh);
+      sizeInfo.innerHTML =
+        `<strong>Original (p.${curPage}):</strong> ${fmtPair(sz.width, sz.height)}<br />` +
+        `<strong>After Crop:</strong> <span style="color:var(--primary);font-weight:800">${fmtPair(nw, nh)}</span> ` +
+        `(${Math.round((nw / sz.width) * 100)}% × ${Math.round((nh / sz.height) * 100)}%)`;
+    }
+
+    function getOverlayRect() {
+      const sz = getCurSize();
+      const c = clampCrop(getCurCrop(), sz);
+      const sx = ovCv.width / sz.width;
+      const sy = ovCv.height / sz.height;
+      const x = c.l * sx;
+      const y = c.t * sy;
+      const w = Math.max(8, ovCv.width - (c.l + c.r) * sx);
+      const h = Math.max(8, ovCv.height - (c.t + c.b) * sy);
+      return { x, y, w, h, sx, sy };
+    }
+
+    function drawOverlayAndResult() {
+      if (!jsDoc) return;
+      if (viewMode === "result") {
+        stack.style.display = "none";
+        resCv.style.display = "block";
+        stageHint.textContent = "Showing exact live cropped output of this page.";
+        const sz = getCurSize();
+        const c = clampCrop(getCurCrop(), sz);
+        const sx = baseCv.width / sz.width;
+        const sy = baseCv.height / sz.height;
+        const rx = Math.round(c.l * sx);
+        const ry = Math.round(c.t * sy);
+        const rw = Math.max(4, Math.round(baseCv.width - (c.l + c.r) * sx));
+        const rh = Math.max(4, Math.round(baseCv.height - (c.t + c.b) * sy));
+        resCv.width = rw;
+        resCv.height = rh;
+        const rctx = resCv.getContext("2d");
+        rctx.fillStyle = "#ffffff";
+        rctx.fillRect(0, 0, rw, rh);
+        rctx.drawImage(baseCv, rx, ry, rw, rh, 0, 0, rw, rh);
+        return;
+      }
+
+      resCv.style.display = "none";
+      stack.style.display = "inline-block";
+      stageHint.textContent = "Drag edges/corners to adjust, drag inside to move, or drag outside to draw a new crop box.";
+      ovCv.width = baseCv.width;
+      ovCv.height = baseCv.height;
+      const oc = ovCv.getContext("2d");
+      oc.clearRect(0, 0, ovCv.width, ovCv.height);
+
+      const { x, y, w, h } = getOverlayRect();
+      // Shade trimmed area with crisp semi-transparent dark mask
+      oc.fillStyle = "rgba(15, 23, 42, 0.48)";
+      oc.fillRect(0, 0, ovCv.width, y);
+      oc.fillRect(0, y + h, ovCv.width, ovCv.height - (y + h));
+      oc.fillRect(0, y, x, h);
+      oc.fillRect(x + w, y, ovCv.width - (x + w), h);
+
+      // Subtle rule-of-thirds guides inside crop box
+      oc.strokeStyle = "rgba(255, 255, 255, 0.55)";
+      oc.lineWidth = 1;
+      oc.setLineDash([4, 4]);
+      oc.beginPath();
+      oc.moveTo(x + w / 3, y); oc.lineTo(x + w / 3, y + h);
+      oc.moveTo(x + (2 * w) / 3, y); oc.lineTo(x + (2 * w) / 3, y + h);
+      oc.moveTo(x, y + h / 3); oc.lineTo(x + w, y + h / 3);
+      oc.moveTo(x, y + (2 * h) / 3); oc.lineTo(x + w, y + (2 * h) / 3);
+      oc.stroke();
+      oc.setLineDash([]);
+
+      // Primary crisp border
+      oc.strokeStyle = "#2563eb";
+      oc.lineWidth = 2.5;
+      oc.strokeRect(x + 1, y + 1, Math.max(2, w - 2), Math.max(2, h - 2));
+
+      // 8 interactive drag handles (4 corners + 4 mid-edges)
+      const handles = [
+        [x, y], [x + w / 2, y], [x + w, y],
+        [x + w, y + h / 2], [x + w, y + h],
+        [x + w / 2, y + h], [x, y + h], [x, y + h / 2]
+      ];
+      handles.forEach(([hx, hy], idx) => {
+        const hs = idx % 2 === 0 ? 11 : 9;
+        oc.fillStyle = "#ffffff";
+        oc.strokeStyle = "#1d4ed8";
+        oc.lineWidth = 2;
+        oc.fillRect(hx - hs / 2, hy - hs / 2, hs, hs);
+        oc.strokeRect(hx - hs / 2, hy - hs / 2, hs, hs);
+      });
+
+      // Small size badge inside top-left of crop box
+      const sz = getCurSize();
+      const c = getCurCrop();
+      const label = fmtPair(Math.max(MIN_KEEP_PT, sz.width - c.l - c.r), Math.max(MIN_KEEP_PT, sz.height - c.t - c.b));
+      oc.font = "bold 12px Arial, sans-serif";
+      const tw = oc.measureText(label).width + 12;
+      if (w > tw + 8 && h > 28) {
+        oc.fillStyle = "rgba(37, 99, 235, 0.9)";
+        oc.fillRect(x + 6, y + 6, tw, 20);
+        oc.fillStyle = "#ffffff";
+        oc.fillText(label, x + 12, y + 20);
+      }
+    }
+
+    function updateAllViews() {
+      syncInputsFromCrop();
+      drawOverlayAndResult();
+    }
+
+    function propagateIfAllScope(newCrop) {
+      if (applyScope === "all") {
+        pageCropsPt = pageSizesPt.map((sz) => clampCrop(newCrop, sz));
+      } else {
+        pageCropsPt[curPage - 1] = clampCrop(newCrop, getCurSize());
+      }
+    }
+
+    async function loadAndRenderPage(pNum) {
+      if (!jsDoc) return;
+      curPage = Math.max(1, Math.min(pageCount, pNum));
+      const pg = await jsDoc.getPage(curPage);
+      const vp1 = pg.getViewport({ scale: 1 });
+      pageSizesPt[curPage - 1] = { width: vp1.width, height: vp1.height };
+      const maxStageW = Math.min(540, Math.max(260, (ctx.body.querySelector("#crCanvasWrap")?.clientWidth || 500) - 36));
+      curRenderScale = Math.max(0.35, Math.min(1.5, maxStageW / vp1.width));
+      await renderPdfPage(jsDoc, curPage, curRenderScale, baseCv);
+      ph.style.display = "none";
+      navRow.style.display = "flex";
+      pageLbl.textContent = `Page ${curPage} / ${pageCount}`;
+      updateAllViews();
+    }
+
+    function pointerToCanvasPt(e) {
+      const rect = ovCv.getBoundingClientRect();
+      return {
+        x: ((e.clientX - rect.left) / rect.width) * ovCv.width,
+        y: ((e.clientY - rect.top) / rect.height) * ovCv.height,
+        dispScaleX: rect.width / ovCv.width,
+        dispScaleY: rect.height / ovCv.height
+      };
+    }
+
+    function hitTestHandle(px, py) {
+      const { x, y, w, h } = getOverlayRect();
+      const pad = 14;
+      const onL = Math.abs(px - x) <= pad;
+      const onR = Math.abs(px - (x + w)) <= pad;
+      const onT = Math.abs(py - y) <= pad;
+      const onB = Math.abs(py - (y + h)) <= pad;
+      const inX = px >= x - pad && px <= x + w + pad;
+      const inY = py >= y - pad && py <= y + h + pad;
+      if (onT && onL) return "nw";
+      if (onT && onR) return "ne";
+      if (onB && onL) return "sw";
+      if (onB && onR) return "se";
+      if (onT && inX) return "n";
+      if (onB && inX) return "s";
+      if (onL && inY) return "w";
+      if (onR && inY) return "e";
+      if (px > x && px < x + w && py > y && py < y + h) return "move";
+      return "new";
+    }
+
+    const CURSOR_MAP = {
+      nw: "nwse-resize", se: "nwse-resize",
+      ne: "nesw-resize", sw: "nesw-resize",
+      n: "ns-resize", s: "ns-resize",
+      e: "ew-resize", w: "ew-resize",
+      move: "move", new: "crosshair"
+    };
+
+    ovCv.addEventListener("pointerdown", (e) => {
+      if (!jsDoc || viewMode !== "edit") return;
+      e.preventDefault();
+      ovCv.setPointerCapture(e.pointerId);
+      const pt = pointerToCanvasPt(e);
+      const mode = hitTestHandle(pt.x, pt.y);
+      const sz = getCurSize();
+      const c = getCurCrop();
+      dragState = {
+        mode,
+        startX: pt.x,
+        startY: pt.y,
+        orig: { ...c },
+        sx: ovCv.width / sz.width,
+        sy: ovCv.height / sz.height
+      };
+    });
+
+    ovCv.addEventListener("pointermove", (e) => {
+      if (!jsDoc || viewMode !== "edit") return;
+      const pt = pointerToCanvasPt(e);
+      if (!dragState) {
+        ovCv.style.cursor = CURSOR_MAP[hitTestHandle(pt.x, pt.y)] || "crosshair";
+        return;
+      }
+      e.preventDefault();
+      const sz = getCurSize();
+      const dxPt = (pt.x - dragState.startX) / dragState.sx;
+      const dyPt = (pt.y - dragState.startY) / dragState.sy;
+      let { t, b, l, r } = dragState.orig;
+      const m = dragState.mode;
+
+      if (m === "move") {
+        const keepW = sz.width - l - r;
+        const keepH = sz.height - t - b;
+        l = Math.max(0, Math.min(sz.width - keepW, l + dxPt));
+        r = sz.width - keepW - l;
+        t = Math.max(0, Math.min(sz.height - keepH, t + dyPt));
+        b = sz.height - keepH - t;
+      } else if (m === "new") {
+        const x1 = Math.max(0, Math.min(ovCv.width, Math.min(dragState.startX, pt.x)));
+        const x2 = Math.max(0, Math.min(ovCv.width, Math.max(dragState.startX, pt.x)));
+        const y1 = Math.max(0, Math.min(ovCv.height, Math.min(dragState.startY, pt.y)));
+        const y2 = Math.max(0, Math.min(ovCv.height, Math.max(dragState.startY, pt.y)));
+        if (x2 - x1 > 10 && y2 - y1 > 10) {
+          l = x1 / dragState.sx;
+          r = (ovCv.width - x2) / dragState.sx;
+          t = y1 / dragState.sy;
+          b = (ovCv.height - y2) / dragState.sy;
+        }
+      } else {
+        if (m.includes("w")) l = Math.max(0, Math.min(sz.width - r - MIN_KEEP_PT, l + dxPt));
+        if (m.includes("e")) r = Math.max(0, Math.min(sz.width - l - MIN_KEEP_PT, r - dxPt));
+        if (m.includes("n")) t = Math.max(0, Math.min(sz.height - b - MIN_KEEP_PT, t + dyPt));
+        if (m.includes("s")) b = Math.max(0, Math.min(sz.height - t - MIN_KEEP_PT, b - dyPt));
+      }
+
+      const clamped = clampCrop({ t, b, l, r }, sz);
+      propagateIfAllScope(clamped);
+      updateAllViews();
+    });
+
+    const endDrag = () => { dragState = null; };
+    ovCv.addEventListener("pointerup", endDrag);
+    ovCv.addEventListener("pointercancel", endDrag);
+
+    function bindMarginControl(k, isRange) {
+      const el = isRange ? ranges[k] : inputs[k];
+      el.addEventListener("input", () => {
+        if (!jsDoc) return;
+        const sz = getCurSize();
+        const axis = (k === "t" || k === "b") ? sz.height : sz.width;
+        const ptVal = Math.max(0, unitToPt(el.value, axis));
+        const cur = { ...getCurCrop() };
+        if (lockUniform) {
+          cur.t = cur.b = cur.l = cur.r = ptVal;
+        } else {
+          cur[k] = ptVal;
+        }
+        propagateIfAllScope(clampCrop(cur, sz));
+        updateAllViews();
+      });
+    }
+    ["t", "b", "l", "r"].forEach((k) => { bindMarginControl(k, false); bindMarginControl(k, true); });
+
+    ctx.body.querySelector("#crUnit").addEventListener("change", (e) => {
+      unit = e.target.value;
+      if (jsDoc) updateAllViews();
+    });
+    ctx.body.querySelector("#crLock").addEventListener("change", (e) => {
+      lockUniform = e.target.checked;
+    });
+    ctx.body.querySelector("#crScope").addEventListener("change", (e) => {
+      applyScope = e.target.value;
+      ctx.body.querySelector("#crRangeWrap").hidden = applyScope !== "range";
+    });
+    ctx.body.querySelector("#crRange").addEventListener("input", (e) => { rangeStr = e.target.value; });
+    ctx.body.querySelector("#crMethod").addEventListener("change", (e) => { cropMethod = e.target.value; });
+
+    ctx.body.querySelectorAll("[data-crop-view]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        viewMode = btn.dataset.cropView;
+        ctx.body.querySelectorAll("[data-crop-view]").forEach((b) => b.classList.toggle("active", b === btn));
+        if (jsDoc) drawOverlayAndResult();
+      });
+    });
+
+    ctx.body.querySelector("#crPrevBtn").addEventListener("click", () => loadAndRenderPage(curPage - 1));
+    ctx.body.querySelector("#crNextBtn").addEventListener("click", () => loadAndRenderPage(curPage + 1));
+    ctx.body.querySelector("#crCopyAllBtn").addEventListener("click", () => {
+      if (!jsDoc) return;
+      const cur = getCurCrop();
+      pageCropsPt = pageSizesPt.map((sz) => clampCrop(cur, sz));
+      window.showToast("Crop box copied to all " + pageCount + " page(s)!");
+    });
+
+    function autoTrimWhiteMargins() {
+      if (!jsDoc) return;
+      const w = baseCv.width, h = baseCv.height;
+      const imgData = baseCv.getContext("2d").getImageData(0, 0, w, h).data;
+      const isInk = (x, y) => {
+        const i = (y * w + x) * 4;
+        return imgData[i] < 245 || imgData[i + 1] < 245 || imgData[i + 2] < 245;
+      };
+      let top = 0, bottom = h - 1, left = 0, right = w - 1;
+      let found = false;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x += 2) { if (isInk(x, y)) { top = y; found = true; break; } }
+        if (found) break;
+      }
+      if (!found) { setStatus(statusEl, "Page looks completely blank — nothing to auto-trim.", "error"); return; }
+      found = false;
+      for (let y = h - 1; y >= top; y--) {
+        for (let x = 0; x < w; x += 2) { if (isInk(x, y)) { bottom = y; found = true; break; } }
+        if (found) break;
+      }
+      found = false;
+      for (let x = 0; x < w; x++) {
+        for (let y = top; y <= bottom; y += 2) { if (isInk(x, y)) { left = x; found = true; break; } }
+        if (found) break;
+      }
+      found = false;
+      for (let x = w - 1; x >= left; x--) {
+        for (let y = top; y <= bottom; y += 2) { if (isInk(x, y)) { right = x; found = true; break; } }
+        if (found) break;
+      }
+      const sz = getCurSize();
+      const padPt = 8;
+      const next = {
+        t: Math.max(0, (top / h) * sz.height - padPt),
+        b: Math.max(0, ((h - 1 - bottom) / h) * sz.height - padPt),
+        l: Math.max(0, (left / w) * sz.width - padPt),
+        r: Math.max(0, ((w - 1 - right) / w) * sz.width - padPt)
+      };
+      propagateIfAllScope(clampCrop(next, sz));
+      updateAllViews();
+      setStatus(statusEl, "White margins auto-trimmed with clean padding!", "success");
+    }
+
+    function applyAspectRatio(targetRatio) {
+      const sz = getCurSize();
+      let keepW = sz.width, keepH = sz.width / targetRatio;
+      if (keepH > sz.height) {
+        keepH = sz.height;
+        keepW = sz.height * targetRatio;
+      }
+      const l = (sz.width - keepW) / 2;
+      const t = (sz.height - keepH) / 2;
+      propagateIfAllScope(clampCrop({ t, b: t, l, r: l }, sz));
+      updateAllViews();
+    }
+
+    ctx.body.querySelectorAll("[data-cr-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!jsDoc) { setStatus(statusEl, "Upload a PDF first.", "error"); return; }
+        const p = btn.dataset.crPreset;
+        const sz = getCurSize();
+        if (p === "auto") return autoTrimWhiteMargins();
+        if (p === "reset") propagateIfAllScope({ t: 0, b: 0, l: 0, r: 0 });
+        else if (p === "s5") { const v = 5 * PT_PER_MM; propagateIfAllScope(clampCrop({ t: v, b: v, l: v, r: v }, sz)); }
+        else if (p === "s12") { const v = 12 * PT_PER_MM; propagateIfAllScope(clampCrop({ t: v, b: v, l: v, r: v }, sz)); }
+        else if (p === "s20") { const v = 20 * PT_PER_MM; propagateIfAllScope(clampCrop({ t: v, b: v, l: v, r: v }, sz)); }
+        else if (p === "half-l") propagateIfAllScope({ t: 0, b: 0, l: 0, r: sz.width / 2 });
+        else if (p === "half-r") propagateIfAllScope({ t: 0, b: 0, l: sz.width / 2, r: 0 });
+        else if (p === "half-t") propagateIfAllScope({ t: 0, b: sz.height / 2, l: 0, r: 0 });
+        else if (p === "half-b") propagateIfAllScope({ t: sz.height / 2, b: 0, l: 0, r: 0 });
+        else if (p === "r-sq") return applyAspectRatio(1);
+        else if (p === "r-16-9") return applyAspectRatio(16 / 9);
+        else if (p === "r-a4") return applyAspectRatio(210 / 297);
+        updateAllViews();
+      });
+    });
+
+    function visualMarginsToPdfBox(box, rotDeg, c) {
+      const rot = ((rotDeg % 360) + 360) % 360;
+      const bx = box.x || 0, by = box.y || 0, bw = box.width, bh = box.height;
+      let nx = bx, ny = by, nw = bw, nh = bh;
+      if (rot === 90) {
+        nx = bx + c.t; ny = by + c.l;
+        nw = bw - c.t - c.b; nh = bh - c.l - c.r;
+      } else if (rot === 180) {
+        nx = bx + c.r; ny = by + c.t;
+        nw = bw - c.l - c.r; nh = bh - c.t - c.b;
+      } else if (rot === 270) {
+        nx = bx + c.b; ny = by + c.r;
+        nw = bw - c.t - c.b; nh = bh - c.l - c.r;
+      } else {
+        nx = bx + c.l; ny = by + c.b;
+        nw = bw - c.l - c.r; nh = bh - c.t - c.b;
+      }
+      return {
+        x: nx,
+        y: ny,
+        width: Math.max(MIN_KEEP_PT, nw),
+        height: Math.max(MIN_KEEP_PT, nh)
+      };
+    }
+
+    function getTargetIndices() {
+      const all = [];
+      for (let i = 0; i < pageCount; i++) all.push(i);
+      if (applyScope === "current") return new Set([curPage - 1]);
+      if (applyScope === "odd") return new Set(all.filter((i) => (i + 1) % 2 === 1));
+      if (applyScope === "even") return new Set(all.filter((i) => (i + 1) % 2 === 0));
+      if (applyScope === "range") {
+        const picked = parsePageRanges(rangeStr, pageCount);
+        return new Set(picked.length ? picked : all);
+      }
+      return new Set(all);
+    }
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const resMount = document.getElementById("resultPanelMount");
+      if (resMount) resMount.innerHTML = "";
+      if (!files.length) {
+        currentFile = null; pdfBytes = null; jsDoc = null; pageCount = 0;
+        stack.style.display = "none"; resCv.style.display = "none";
+        navRow.style.display = "none"; ph.style.display = "block";
+        liveDims.textContent = "—";
+        sizeInfo.innerHTML = "<strong>Original:</strong> —<br /><strong>After Crop:</strong> —";
+        return;
+      }
+      try {
+        currentFile = files[0];
+        pdfBytes = await readBytes(currentFile);
+        setStatus(statusEl, "Loading PDF pages...");
+        jsDoc = await openPdfJs(pdfBytes);
+        pageCount = jsDoc.numPages;
+        pageSizesPt = [];
+        pageCropsPt = [];
+        for (let i = 1; i <= pageCount; i++) {
+          const vp = (await jsDoc.getPage(i)).getViewport({ scale: 1 });
+          pageSizesPt.push({ width: vp.width, height: vp.height });
+          pageCropsPt.push({ t: 0, b: 0, l: 0, r: 0 });
+        }
+        viewMode = "edit";
+        ctx.body.querySelectorAll("[data-crop-view]").forEach((b) => b.classList.toggle("active", b.dataset.cropView === "edit"));
+        await loadAndRenderPage(1);
+        setStatus(statusEl, `Loaded ${pageCount} page(s). Drag corners/edges on preview or use presets!`, "success");
+      } catch (err) {
+        setStatus(statusEl, err.message || "Could not load PDF.", "error");
+      }
+    });
+
+    ctx.body.querySelector("#crApplyBtn").addEventListener("click", async () => {
+      if (!pdfBytes || !jsDoc) { setStatus(statusEl, "Upload a PDF file first.", "error"); return; }
+      try {
+        setStatus(statusEl, "Creating cropped PDF...");
+        const { PDFDocument, degrees } = ensurePdfLib();
+        const src = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+        const targets = getTargetIndices();
+        let outBytes;
+
+        if (cropMethod === "hard") {
+          const dst = await PDFDocument.create();
+          for (let i = 0; i < src.getPageCount(); i++) {
+            const sp = src.getPage(i);
+            const rot = sp.getRotation().angle || 0;
+            const visibleBox = sp.getCropBox ? sp.getCropBox() : sp.getMediaBox();
+            if (!targets.has(i)) {
+              const [copied] = await dst.copyPages(src, [i]);
+              dst.addPage(copied);
+              continue;
+            }
+            const c = clampCrop(pageCropsPt[i] || pageCropsPt[curPage - 1], pageSizesPt[i]);
+            const nb = visualMarginsToPdfBox(visibleBox, rot, c);
+            const embedded = await dst.embedPage(sp, {
+              left: nb.x,
+              bottom: nb.y,
+              right: nb.x + nb.width,
+              top: nb.y + nb.height
+            });
+            const pg = dst.addPage([nb.width, nb.height]);
+            pg.drawPage(embedded, { x: 0, y: 0, width: nb.width, height: nb.height });
+            if (rot) pg.setRotation(degrees(rot));
+          }
+          outBytes = await dst.save({ useObjectStreams: true });
+        } else {
+          src.getPages().forEach((pg, i) => {
+            if (!targets.has(i)) return;
+            const rot = pg.getRotation().angle || 0;
+            const visibleBox = pg.getCropBox ? pg.getCropBox() : pg.getMediaBox();
+            const c = clampCrop(pageCropsPt[i] || pageCropsPt[curPage - 1], pageSizesPt[i]);
+            const nb = visualMarginsToPdfBox(visibleBox, rot, c);
+            pg.setCropBox(nb.x, nb.y, nb.width, nb.height);
+            pg.setMediaBox(nb.x, nb.y, nb.width, nb.height);
+            try { pg.setTrimBox(nb.x, nb.y, nb.width, nb.height); } catch (_) {}
+          });
+          outBytes = await src.save({ useObjectStreams: true });
+        }
+
+        downloadBytes(outBytes, `${baseName(currentFile?.name)}-cropped.pdf`);
+        setStatus(statusEl, `Cropped ${targets.size} page(s) (${fmtSize(outBytes.length)}) — click Download below!`, "success");
+      } catch (err) {
+        setStatus(statusEl, err.message || "Failed to crop PDF.", "error");
+      }
+    });
+  }
+
+  /* =====================================================================
      6. WATERMARK / PAGE NUMBERS / HEADER & FOOTER
      ===================================================================== */
   function mountOverlayTextTool(tool, ctx) {
@@ -6360,6 +7078,7 @@
     mount(tool, ctx) {
       const id = tool.id;
       if (id === "edit-pdf" || id === "annotate-pdf") return mountEditPdf(tool, ctx);
+      if (id === "crop-pdf") return mountCropPdf(tool, ctx);
       if (id === "merge-pdf" || id === "alternate-mix-pdfs") return mountMerge(tool, ctx);
       if (id === "split-pdf" || id === "split-every-page") return mountSplit(tool, ctx);
       if (["remove-pdf-pages", "extract-pdf-pages", "rearrange-pdf-pages", "organize-pdf", "assemble-pdf"].includes(id)) return mountPageOrganizer(tool, ctx);
