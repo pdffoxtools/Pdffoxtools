@@ -735,6 +735,24 @@ window.PDFFOX_TOOLS = [
     multiple: true,
     desc: "Turn document photos into clean scanner-style PDFs with B&W or contrast enhancement."
   },
+  {
+    id: "word-to-pdf",
+    name: "Word to PDF",
+    category: "convert-to-pdf",
+    icon: "assets/icons/pdf-to-word.jpg",
+    accept: ".docx,.doc,.txt",
+    multiple: false,
+    desc: "Convert Word (.docx / .doc) documents into clean, printable A4 or Letter PDFs locally with live preview, fonts, margins, and Unicode support."
+  },
+  {
+    id: "excel-to-pdf",
+    name: "Excel to PDF",
+    category: "convert-to-pdf",
+    icon: "assets/icons/pdf-to-excel.jpg",
+    accept: ".xlsx,.csv,.tsv",
+    multiple: false,
+    desc: "Convert Excel (.xlsx), CSV, and TSV spreadsheets into crisp tabular PDF reports with sheet picker, landscape mode, and live table preview."
+  },
 
   // === Convert from PDF ===
   {
@@ -771,7 +789,7 @@ window.PDFFOX_TOOLS = [
     icon: "assets/icons/pdf-ocr.jpg",
     accept: ".pdf,application/pdf",
     multiple: false,
-    desc: "Extract embedded selectable text instantly from digital PDFs locally — copy or download as a clean TXT file."
+    desc: "Extract embedded text or run local OCR on scanned PDFs, edit with Find & Replace, and export as .DOCX or .TXT."
   },
   {
     id: "pdf-to-word",
@@ -780,7 +798,7 @@ window.PDFFOX_TOOLS = [
     icon: "assets/icons/pdf-to-word.jpg",
     accept: ".pdf,application/pdf",
     multiple: false,
-    desc: "Extract PDF text preserving page breaks into an editable Word-compatible (.doc) file."
+    desc: "Convert PDFs into real editable Word (.docx) documents, hybrid layout+text files, or rich .doc with live preview and local OCR support."
   },
   {
     id: "pdf-to-excel",
@@ -789,7 +807,16 @@ window.PDFFOX_TOOLS = [
     icon: "assets/icons/pdf-to-excel.jpg",
     accept: ".pdf,application/pdf",
     multiple: false,
-    desc: "Extract PDF rows and table text into a clean Excel-ready (.csv) spreadsheet file."
+    desc: "Extract PDF tables with smart column detection into real multi-sheet Excel (.xlsx), CSV, or TSV workbooks with live editable grid preview."
+  },
+  {
+    id: "pdf-to-ppt",
+    name: "PDF to PowerPoint",
+    category: "convert-from-pdf",
+    icon: "assets/icons/pdf-to-images-zip.jpg",
+    accept: ".pdf,application/pdf",
+    multiple: false,
+    desc: "Turn PDF pages into a real editable PowerPoint (.pptx) presentation with 16:9 or 4:3 slides, live grid preview, and optional speaker notes."
   },
   {
     id: "ai-summarizer",

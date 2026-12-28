@@ -147,7 +147,7 @@
     "convert-from-pdf": {
       useCases: [
         "Exporting PDF slides, certificates, or brochures as crisp JPG/PNG images (individually or bundled inside a ZIP).",
-        "Extracting embedded digital text into editable Word (.doc), Excel-ready (.csv), or plain TXT files.",
+        "Extracting embedded digital text into real editable Word (.docx), Excel (.xlsx/.csv), PowerPoint speaker notes (.pptx), or plain TXT files.",
         "Generating quick local extractive summaries, key facts, keywords, and preparing text for Google Translate."
       ],
       features: [
@@ -459,6 +459,66 @@
         "Choose your target language (Hindi, Marathi, English, Gujarati, Bengali, Tamil, Telugu, Punjabi, Urdu, Arabic, Spanish, French, etc.).",
         "Click 🌐 Open in Google Translate (for PDFs longer than 1,800 characters, click Open Part 1, Open Part 2… sequentially).",
         "Use Copy Text, Create TXT, or Create PDF (Unicode/Devanagari-safe) to save your extracted text locally."
+      ]
+    },
+    "pdf-to-word": {
+      intro: "PDF to Word converts PDF documents directly into real editable Word (.DOCX) files, Hybrid layout-preserving .DOCX files (page images plus editable text), or rich formatted .DOC documents inside your browser. Choose your font, size, line spacing, page breaks, and page range with live preview—plus built-in local OCR for scanned PDFs.",
+      steps: [
+        "Upload any PDF file (digital text PDF or scanned document) into the dashed upload box.",
+        "If your PDF is scanned/image-only, click Run Local OCR inside the yellow banner (English, Hindi, or Marathi) or switch to Hybrid Word (.DOCX).",
+        "Pick your Output Word Format: Real Editable Word (.DOCX), Hybrid Word (.DOCX), or Rich Formatted Word (.DOC).",
+        "Customize Font Family (Calibri, Arial, Times New Roman, Georgia, Verdana), Font Size, Line Spacing, page range, Page Breaks, and Page X labels while inspecting the live preview.",
+        "Copy the extracted text if needed, or click 📄 Create Word Document to save your finished file locally."
+      ]
+    },
+    "pdf-to-excel": {
+      intro: "PDF to Excel detects rows and columns using smart X-coordinate clustering and converts PDF tables into real multi-sheet Excel workbooks (.XLSX), UTF-8 safe CSV, or TSV files. Preview and edit any cell directly in the browser before downloading, adjust Column Gap Sensitivity live, or split each PDF page into its own worksheet tab.",
+      steps: [
+        "Upload your PDF containing invoices, statements, attendance lists, or structured tables.",
+        "Watch the live editable table grid appear automatically (if image-only, click Run Local OCR in the banner above).",
+        "Slide Column Gap Sensitivity (0.8×–3.0×) to snap text columns cleanly together or apart until alignment looks exact.",
+        "Choose Output Format (.XLSX recommended, .CSV, or .TSV), Sheet Layout (Combined 1 Sheet or Separate Tab per Page), and Bold Row 1 Header styling.",
+        "Click any cell in the preview grid to make quick edits, then click 📊 Create Excel Workbook to download."
+      ]
+    },
+    "pdf-to-ppt": {
+      intro: "PDF to PowerPoint transforms PDF pages into a real editable PowerPoint (.PPTX) presentation right inside your browser. Select 16:9 Widescreen, 4:3 Standard, or Match PDF Page Ratio, choose Fit Inside or Fill Slide mode, set crisp 150–250 DPI quality, toggle individual slides on/off, and automatically attach extracted PDF text as PowerPoint Speaker Notes.",
+      steps: [
+        "Upload your PDF presentation, brochure, or report above to render every slide thumbnail locally.",
+        "Pick Slide Aspect Ratio (16:9 Widescreen, 4:3 Standard, or Match PDF Ratio), Slide Fit Mode, DPI resolution, and Slide Background color.",
+        "Click any thumbnail card to include or skip that slide, or use Select All / Clear shortcuts.",
+        "Keep 'Include PDF text as PowerPoint Speaker Notes' checked if you want presenter notes bundled into each slide.",
+        "Click 📽️ Create PowerPoint (.PPTX) and download your presentation directly from the green result panel."
+      ]
+    },
+    "pdf-ocr": {
+      intro: "PDF Text Extractor + Local OCR reads embedded digital text instantly and detects scanned image-only PDFs automatically—offering on-device Tesseract OCR (English, Hindi, Marathi) with zero server uploads. Clean up extracted text using Join Broken Hyphenated Lines, Remove Extra Blank Lines, live Find & Replace, stats cards, and export as .DOCX or .TXT.",
+      steps: [
+        "Upload any digital or scanned PDF above.",
+        "For scanned/image-only PDFs, select your document language inside the yellow banner and click Run Local OCR.",
+        "Use the cleanup toggles (Join Broken Hyphenated Lines, Remove Extra Blank Lines, Include Page Headers) to tidy formatting.",
+        "Edit the text directly in the editor or use Find & Replace All for bulk corrections while checking live word, line, and character counts.",
+        "Click Copy Text, Create Word (.DOCX), or Create TXT to save your clean output locally."
+      ]
+    },
+    "word-to-pdf": {
+      intro: "Word to PDF converts Microsoft Word (.docx / .doc) and plain text (.txt) files into clean, printable A4, Letter, Legal, or A5 PDF documents completely inside your browser. Customize font size, page margins, and heading accent color with live HTML preview—including full Unicode and Devanagari/Hindi rendering support.",
+      steps: [
+        "Upload a .docx, .doc, or .txt file into the dashed blue box above.",
+        "Review your extracted headings and paragraphs in the live document preview.",
+        "Select Paper Size (A4, Letter, Legal, A5), Font Size (10–14 pt), Margin (px), and Heading Color.",
+        "Click ⚙️ Create PDF to render crisp paginated pages locally with zero server uploads.",
+        "Verify the output file in the green result panel and click Download (or Print / Share)."
+      ]
+    },
+    "excel-to-pdf": {
+      intro: "Excel to PDF converts Excel workbooks (.xlsx), CSV, and TSV spreadsheets into crisp, easy-to-read tabular PDF reports right in your browser. Switch between worksheet tabs, preview your table live, pick Landscape or Portrait layout, select A4/Letter/Legal paper, and customize header colors before exporting.",
+      steps: [
+        "Upload an .xlsx Excel workbook, .csv, or .tsv spreadsheet file above.",
+        "If your workbook has multiple sheets, pick the Worksheet Tab you want to preview and export.",
+        "Choose Orientation (Landscape is ideal for wide tables), Paper Size (A4, Letter, Legal), and Header Color.",
+        "Inspect the live styled table preview to confirm column values look clean.",
+        "Click ⚙️ Create Table PDF to generate a paginated PDF report locally and download it below."
       ]
     }
   };

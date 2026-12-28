@@ -4484,3 +4484,86 @@ input[type="range"] {
     grid-template-columns: 1fr;
   }
 }
+
+/* Pro Office Studios (Word / Excel / PPT / OCR) */
+.office-table-wrap {
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.office-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.office-table th,
+.office-table td {
+  border: 1px solid var(--border);
+  padding: 6px 9px;
+  text-align: left;
+  min-width: 72px;
+  vertical-align: top;
+  word-break: break-word;
+}
+
+.office-table th {
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--text);
+  font-weight: 800;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.office-table td[contenteditable="true"]:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+  background: rgba(37, 99, 235, 0.05);
+}
+
+.office-doc-preview {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 20px 24px;
+  max-height: 380px;
+  overflow-y: auto;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+  text-align: left;
+  line-height: 1.6;
+}
+
+.office-doc-pg-sep {
+  margin: 14px 0 8px;
+  padding-top: 8px;
+  border-top: 2px dashed #cbd5e1;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #2563eb;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.office-doc-pg-sep:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+.office-fr-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.office-fr-row input {
+  flex: 1 1 130px;
+  min-width: 0;
+}

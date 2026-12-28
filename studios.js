@@ -7294,6 +7294,1410 @@
   }
 
   /* =====================================================================
+     15d. PRO OFFICE OOXML HELPERS + WORD / EXCEL / PPT / OCR STUDIOS
+     ===================================================================== */
+  function xmlEsc(str) {
+    return String(str ?? "")
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&apos;");
+  }
+
+  function excelColLetter(idx0) {
+    let n = idx0 + 1, s = "";
+    while (n > 0) {
+      const r = (n - 1) % 26;
+      s = String.fromCharCode(65 + r) + s;
+      n = Math.floor((n - 1) / 26);
+    }
+    return s;
+  }
+
+  function dataUrlToUint8(dataUrl) {
+    const b64 = String(dataUrl || "").split(",")[1] || "";
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return arr;
+  }
+
+  async function extractPdfLinesWithCoords(jsDoc, pageNum) {
+    const pg = await jsDoc.getPage(pageNum);
+    const tc = await pg.getTextContent();
+    const vp = pg.getViewport({ scale: 1 });
+    const rows = [];
+    (tc.items || []).forEach((it) => {
+      const raw = String(it.str || "");
+      if (!raw.trim()) return;
+      const x = it.transform ? it.transform[4] : 0;
+      const y = it.transform ? it.transform[5] : 0;
+      const h = it.height || (it.transform ? Math.abs(it.transform[3]) : 10) || 10;
+      const w = it.width || (raw.length * h * 0.45);
+      let bucket = rows.find((r) => Math.abs(r.y - y) <= Math.max(2.5, h * 0.45));
+      if (!bucket) { bucket = { y, maxH: h, items: [] }; rows.push(bucket); }
+      bucket.maxH = Math.max(bucket.maxH, h);
+      bucket.items.push({ x, w, h, str: raw });
+    });
+    rows.sort((a, b) => b.y - a.y);
+    rows.forEach((r) => r.items.sort((a, b) => a.x - b.x));
+    return { rows, width: vp.width, height: vp.height };
+  }
+
+  function rowsToCleanText(rows) {
+    return rows.map((r) => {
+      let line = "", prevEnd = null;
+      r.items.forEach((it) => {
+        if (prevEnd !== null && !line.endsWith(" ") && !it.str.startsWith(" ")) {
+          const gap = it.x - prevEnd;
+          if (gap > Math.max(1.5, it.h * 0.2)) line += " ";
+        }
+        line += it.str;
+        prevEnd = it.x + it.w;
+      });
+      return line.replace(/\s+/g, " ").trim();
+    }).filter(Boolean);
+  }
+
+  function rowsToTableCells(rows, colGapMult = 1.45) {
+    // Cluster X-positions across all rows into columns when items align vertically
+    const segments = [];
+    rows.forEach((r) => {
+      // First merge touching items within the same cell
+      const merged = [];
+      r.items.forEach((it) => {
+        const last = merged[merged.length - 1];
+        const gapThresh = Math.max(4, it.h * 0.55 * colGapMult);
+        if (last && (it.x - (last.x + last.w)) <= gapThresh) {
+          const sep = (it.x - (last.x + last.w)) > 1.2 ? " " : "";
+          last.str = (last.str + sep + it.str).replace(/\s+/g, " ").trim();
+          last.w = Math.max(last.w, (it.x + it.w) - last.x);
+        } else {
+          merged.push({ x: it.x, w: it.w, h: it.h, str: it.str.trim() });
+        }
+      });
+      segments.push(merged);
+    });
+
+    // Build column anchor X starts by clustering similar start positions
+    const anchors = [];
+    segments.forEach((seg) => {
+      seg.forEach((cell) => {
+        const found = anchors.find((a) => Math.abs(a.x - cell.x) <= 18);
+        if (found) {
+          found.sum += cell.x; found.cnt++; found.x = found.sum / found.cnt;
+        } else {
+          anchors.push({ x: cell.x, sum: cell.x, cnt: 1 });
+        }
+      });
+    });
+    anchors.sort((a, b) => a.x - b.x);
+    if (anchors.length > 24) {
+      // Too many micro-columns; fall back directly to merged segments per row
+      return segments.map((seg) => seg.map((c) => c.str));
+    }
+
+    const colCount = Math.max(1, anchors.length);
+    const out = [];
+    segments.forEach((seg) => {
+      const rowArr = new Array(colCount).fill("");
+      seg.forEach((cell) => {
+        let bestIdx = 0, bestDist = Infinity;
+        anchors.forEach((a, idx) => {
+          const d = Math.abs(a.x - cell.x);
+          if (d < bestDist) { bestDist = d; bestIdx = idx; }
+        });
+        rowArr[bestIdx] = rowArr[bestIdx] ? `${rowArr[bestIdx]} ${cell.str}` : cell.str;
+      });
+      if (rowArr.some((c) => c !== "")) out.push(rowArr);
+    });
+    // Drop completely empty columns
+    const keepCols = [];
+    for (let c = 0; c < colCount; c++) {
+      if (out.some((r) => (r[c] || "").trim() !== "")) keepCols.push(c);
+    }
+    return out.map((r) => keepCols.map((c) => r[c] || ""));
+  }
+
+  /* Pure-JS real .DOCX builder via JSZip */
+  async function buildDocxBlob(pages, opts) {
+    if (!window.JSZip) throw new Error("ZIP engine is still loading. Retry in a second.");
+    const zip = new window.JSZip();
+    const fontName = opts.font || "Calibri";
+    const halfPts = Math.round((Number(opts.fontSize) || 11) * 2);
+    const lineTwips = Math.round((Number(opts.lineSpacing) || 1.15) * 240);
+    const addBreaks = !!opts.pageBreaks;
+    const addHeaders = !!opts.pageHeaders;
+    const hybrid = opts.mode === "hybrid";
+
+    const relsExtra = [];
+    const mediaTypes = [];
+    let bodyXml = "";
+    let rIdCounter = 10;
+
+    for (let i = 0; i < pages.length; i++) {
+      const pg = pages[i];
+      if (addBreaks && i > 0) {
+        bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
+      }
+      if (addHeaders) {
+        bodyXml += `<w:p><w:pPr><w:spacing w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="2563EB"/><w:sz w:val="20"/></w:rPr><w:t>Page ${pg.num}</w:t></w:r></w:p>`;
+      }
+      if (hybrid && pg.imgDataUrl) {
+        const rid = `rId${rIdCounter++}`;
+        const fname = `page${pg.num}.jpg`;
+        zip.file(`word/media/${fname}`, dataUrlToUint8(pg.imgDataUrl));
+        relsExtra.push(`<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${fname}"/>`);
+        if (!mediaTypes.includes("jpg")) mediaTypes.push("jpg");
+        // Fit nicely on A4 content width (~6.5 in = 5943600 EMU)
+        const maxEmuW = 5943600;
+        const ratio = (pg.imgH || 1400) / (pg.imgW || 1000);
+        const emuH = Math.min(8200000, Math.round(maxEmuW * ratio));
+        const emuW = Math.round(emuH / ratio);
+        bodyXml += `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${emuW}" cy="${emuH}"/><wp:docPr id="${i + 1}" name="Page ${pg.num}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${i + 1}" name="${fname}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${emuW}" cy="${emuH}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+      }
+      const lines = (pg.lines && pg.lines.length) ? pg.lines : String(pg.text || "").split(/\r?\n/);
+      lines.forEach((rawLine) => {
+        const ln = String(rawLine || "");
+        if (!ln.trim()) { bodyXml += `<w:p/>`; return; }
+        const isHeading = ln.length < 75 && ((ln === ln.toUpperCase() && /[A-Z]/.test(ln)) || /^#{1,3}\s/.test(ln));
+        const cleanLn = ln.replace(/^#{1,3}\s+/, "");
+        const bTag = isHeading ? "<w:b/>" : "";
+        const szVal = isHeading ? halfPts + 4 : halfPts;
+        bodyXml += `<w:p><w:pPr><w:spacing w:after="100" w:line="${lineTwips}" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="${xmlEsc(fontName)}" w:hAnsi="${xmlEsc(fontName)}" w:cs="${xmlEsc(fontName)}"/>${bTag}<w:sz w:val="${szVal}"/><w:szCs w:val="${szVal}"/></w:rPr><w:t xml:space="preserve">${xmlEsc(cleanLn)}</w:t></w:r></w:p>`;
+      });
+    }
+
+    const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  ${mediaTypes.includes("jpg") ? `<Default Extension="jpg" ContentType="image/jpeg"/>` : ""}
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+</Types>`;
+
+    const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+
+    const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+  ${relsExtra.join("\n  ")}
+</Relationships>`;
+
+    const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
+    <w:name w:val="Normal"/>
+    <w:rPr><w:rFonts w:ascii="${xmlEsc(fontName)}" w:hAnsi="${xmlEsc(fontName)}"/><w:sz w:val="${halfPts}"/></w:rPr>
+  </w:style>
+</w:styles>`;
+
+    const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <w:body>
+    ${bodyXml}
+    <w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080"/></w:sectPr>
+  </w:body>
+</w:document>`;
+
+    zip.file("[Content_Types].xml", contentTypes);
+    zip.file("_rels/.rels", rootRels);
+    zip.file("word/_rels/document.xml.rels", docRels);
+    zip.file("word/styles.xml", stylesXml);
+    zip.file("word/document.xml", documentXml);
+    return await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+  }
+
+  /* Pure-JS real multi-sheet .XLSX builder via JSZip */
+  async function buildXlsxBlob(sheets, opts) {
+    if (!window.JSZip) throw new Error("ZIP engine is still loading. Retry in a second.");
+    const zip = new window.JSZip();
+    const boldHeader = opts.boldHeader !== false;
+
+    const overrides = sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("\n  ");
+    const sheetEntries = sheets.map((sh, i) => {
+      const safeName = xmlEsc(String(sh.name || `Sheet${i + 1}`).replace(/[\\/?*[\]:]/g, " ").trim().slice(0, 31) || `Sheet${i + 1}`);
+      return `<sheet name="${safeName}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`;
+    }).join("\n    ");
+    const wbRels = sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("\n  ");
+
+    sheets.forEach((sh, i) => {
+      const rows = sh.rows || [];
+      let maxCols = 1;
+      const colWidths = [];
+      rows.forEach((r) => {
+        if (r.length > maxCols) maxCols = r.length;
+        r.forEach((val, ci) => {
+          const len = String(val ?? "").length;
+          colWidths[ci] = Math.min(48, Math.max(colWidths[ci] || 10, len + 3));
+        });
+      });
+      const colsXml = colWidths.map((w, ci) => `<col min="${ci + 1}" max="${ci + 1}" width="${w}" customWidth="1"/>`).join("");
+      const sheetDataXml = rows.map((r, ri) => {
+        const isHdr = boldHeader && ri === 0;
+        const cells = r.map((val, ci) => {
+          const ref = `${excelColLetter(ci)}${ri + 1}`;
+          const strVal = String(val ?? "");
+          const sAttr = isHdr ? ` s="1"` : "";
+          const numClean = strVal.replace(/,/g, "").trim();
+          const isNum = !isHdr && /^-?\d+(?:\.\d+)?$/.test(numClean) && numClean.length < 15;
+          if (isNum) {
+            return `<c r="${ref}"${sAttr}><v>${numClean}</v></c>`;
+          }
+          return `<c r="${ref}" t="inlineStr"${sAttr}><is><t xml:space="preserve">${xmlEsc(strVal)}</t></is></c>`;
+        }).join("");
+        return `<row r="${ri + 1}">${cells}</row>`;
+      }).join("\n    ");
+
+      const wsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  ${colsXml ? `<cols>${colsXml}</cols>` : ""}
+  <sheetData>
+    ${sheetDataXml}
+  </sheetData>
+</worksheet>`;
+      zip.file(`xl/worksheets/sheet${i + 1}.xml`, wsXml);
+    });
+
+    const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="2">
+    <font><sz val="11"/><name val="Calibri"/></font>
+    <font><b/><sz val="11"/><color rgb="FF0F172A"/><name val="Calibri"/></font>
+  </fonts>
+  <fills count="3">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFDBEAFE"/></patternFill></fill>
+  </fills>
+  <borders count="2">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom><diagonal/></border>
+  </borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="2">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyBorder="1"/>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1"/>
+  </cellXfs>
+</styleSheet>`;
+
+    zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+  ${overrides}
+</Types>`);
+    zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`);
+    zip.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    ${sheetEntries}
+  </sheets>
+</workbook>`);
+    zip.file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  ${wbRels}
+  <Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`);
+    zip.file("xl/styles.xml", stylesXml);
+    return await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  }
+
+  /* Pure-JS real .PPTX builder via JSZip */
+  async function buildPptxBlob(slides, opts) {
+    if (!window.JSZip) throw new Error("ZIP engine is still loading. Retry in a second.");
+    const zip = new window.JSZip();
+    const bgHex = String(opts.bgColor || "#ffffff").replace("#", "").toUpperCase();
+    // EMU dimensions (1 inch = 914400 EMU)
+    let cx = 12192000, cy = 6858000, sldType = "screen16x9";
+    if (opts.ratio === "4x3") { cx = 9144000; cy = 6858000; sldType = "screen4x3"; }
+    else if (opts.ratio === "match" && slides[0]) {
+      const r = (slides[0].h || 842) / (slides[0].w || 595);
+      cx = r > 1 ? 6858000 : 12192000;
+      cy = Math.round(cx * r);
+      sldType = "custom";
+    }
+
+    const slideOverrides = [];
+    const slideIdEntries = [];
+    const presRels = [];
+
+    slides.forEach((sl, i) => {
+      const n = i + 1;
+      const imgFile = `slide${n}.jpg`;
+      zip.file(`ppt/media/${imgFile}`, dataUrlToUint8(sl.dataUrl));
+
+      const iw = sl.w || 1280, ih = sl.h || 720;
+      let ex = cx, ey = cy, ox = 0, oy = 0;
+      if (opts.fit === "cover") {
+        const sc = Math.max(cx / iw, cy / ih);
+        ex = Math.round(iw * sc); ey = Math.round(ih * sc);
+        ox = Math.round((cx - ex) / 2); oy = Math.round((cy - ey) / 2);
+      } else {
+        const sc = Math.min(cx / iw, cy / ih);
+        ex = Math.round(iw * sc); ey = Math.round(ih * sc);
+        ox = Math.round((cx - ex) / 2); oy = Math.round((cy - ey) / 2);
+      }
+
+      const slideXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld>
+    <p:bg><p:bgPr><a:solidFill><a:srgbClr val="${bgHex}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>
+    <p:spTree>
+      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+      <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
+      <p:pic>
+        <p:nvPicPr><p:cNvPr id="2" name="Slide ${n}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>
+        <p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>
+        <p:spPr><a:xfrm><a:off x="${ox}" y="${oy}"/><a:ext cx="${ex}" cy="${ey}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>
+      </p:pic>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
+</p:sld>`;
+
+      zip.file(`ppt/slides/slide${n}.xml`, slideXml);
+      let sldRel = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${imgFile}"/>`;
+
+      if (opts.includeNotes && sl.notes) {
+        sldRel += `\n  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide${n}.xml"/>`;
+        const notesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:notes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld><p:spTree>
+    <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+    <p:grpSpPr/>
+    <p:sp><p:nvSpPr><p:cNvPr id="2" name="Notes"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>
+      <p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>${xmlEsc(sl.notes.slice(0, 6000))}</a:t></a:r></a:p></p:txBody>
+    </p:sp>
+  </p:spTree></p:cSld>
+</p:notes>`;
+        zip.file(`ppt/notesSlides/notesSlide${n}.xml`, notesXml);
+        zip.file(`ppt/notesSlides/_rels/notesSlide${n}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide${n}.xml"/>
+</Relationships>`);
+        slideOverrides.push(`<Override PartName="/ppt/notesSlides/notesSlide${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/>`);
+      }
+
+      sldRel += `\n</Relationships>`;
+      zip.file(`ppt/slides/_rels/slide${n}.xml.rels`, sldRel);
+      slideOverrides.push(`<Override PartName="/ppt/slides/slide${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`);
+      slideIdEntries.push(`<p:sldId id="${255 + n}" r:id="rId${n + 2}"/>`);
+      presRels.push(`<Relationship Id="rId${n + 2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide${n}.xml"/>`);
+    });
+
+    zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Default Extension="jpg" ContentType="image/jpeg"/>
+  <Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>
+  <Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>
+  <Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>
+  <Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>
+  ${slideOverrides.join("\n  ")}
+</Types>`);
+    zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>
+</Relationships>`);
+    zip.file("ppt/_rels/presentation.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>
+  ${presRels.join("\n  ")}
+</Relationships>`);
+    zip.file("ppt/presentation.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>
+  <p:sldIdLst>${slideIdEntries.join("")}</p:sldIdLst>
+  <p:sldSz cx="${cx}" cy="${cy}" type="${sldType}"/>
+  <p:notesSz cx="6858000" cy="9144000"/>
+</p:presentation>`);
+    zip.file("ppt/slideMasters/slideMaster1.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld>
+  <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+  <p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>
+</p:sldMaster>`);
+    zip.file("ppt/slideMasters/_rels/slideMaster1.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/>
+</Relationships>`);
+    zip.file("ppt/slideLayouts/slideLayout1.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="blank" preserve="1">
+  <p:cSld name="Blank"><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld>
+  <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
+</p:sldLayout>`);
+    zip.file("ppt/slideLayouts/_rels/slideLayout1.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/>
+</Relationships>`);
+    zip.file("ppt/theme/theme1.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="PDFFoxTools">
+  <a:themeElements>
+    <a:clrScheme name="Office"><a:dk1><a:srgbClr val="0F172A"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="334155"/></a:dk2><a:lt2><a:srgbClr val="F8FAFC"/></a:lt2><a:accent1><a:srgbClr val="2563EB"/></a:accent1><a:accent2><a:srgbClr val="0F8A48"/></a:accent2><a:accent3><a:srgbClr val="F59E0B"/></a:accent3><a:accent4><a:srgbClr val="DC2626"/></a:accent4><a:accent5><a:srgbClr val="7C3AED"/></a:accent5><a:accent6><a:srgbClr val="0EA5E9"/></a:accent6><a:hlink><a:srgbClr val="2563EB"/></a:hlink><a:folHlink><a:srgbClr val="7C3AED"/></a:folHlink></a:clrScheme>
+    <a:fontScheme name="Office"><a:majorFont><a:latin typeface="Calibri"/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/></a:minorFont></a:fontScheme>
+    <a:fmtScheme name="Office"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme>
+  </a:themeElements>
+</a:theme>`);
+    return await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
+  }
+
+  /* Helper: shared scanned-PDF OCR banner for Word/Excel/OCR tools */
+  function renderInlineOcrBanner(wrapEl, pdfBytes, numPages, statusEl, onDone) {
+    if (!wrapEl) return;
+    wrapEl.hidden = false;
+    wrapEl.innerHTML = `
+      <div class="sum-ocr-banner" style="margin:8px 0">
+        <div>
+          <strong>Image / Scanned PDF detected (${numPages} page(s) have little or no selectable text).</strong>
+          Click <strong>Run Local OCR</strong> to read text directly inside your browser:
+          <div class="sum-progress-wrap" id="inOcrPW" hidden><div class="sum-progress-bar" id="inOcrPB"></div></div>
+          <div id="inOcrPT" style="font-size:0.76rem;color:var(--text-muted);margin-top:4px" hidden></div>
+        </div>
+        <div class="sum-ocr-actions">
+          <select id="inOcrLang" class="ctrl-select" style="min-width:120px">
+            <option value="eng">English</option>
+            <option value="hin">Hindi (हिन्दी)</option>
+            <option value="mar">Marathi (मराठी)</option>
+            <option value="eng+hin" selected>English + Hindi</option>
+            <option value="eng+mar">English + Marathi</option>
+          </select>
+          <button type="button" class="btn-choose" id="inOcrBtn" style="min-width:0;padding:8px 16px;font-size:0.86rem">🔍 Run Local OCR</button>
+        </div>
+      </div>`;
+    wrapEl.querySelector("#inOcrBtn")?.addEventListener("click", async () => {
+      const btn = wrapEl.querySelector("#inOcrBtn");
+      const pw = wrapEl.querySelector("#inOcrPW");
+      const pb = wrapEl.querySelector("#inOcrPB");
+      const pt = wrapEl.querySelector("#inOcrPT");
+      const lang = wrapEl.querySelector("#inOcrLang")?.value || "eng+hin";
+      btn.disabled = true; btn.textContent = "Reading OCR...";
+      pw.hidden = false; pt.hidden = false;
+      pt.textContent = "Loading local OCR engine (first run downloads language pack)...";
+      try {
+        await loadExternalScriptOnce("pdffox-tesseract-js", "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");
+        const jDoc = await openPdfJs(pdfBytes);
+        const ocrPages = [];
+        for (let i = 1; i <= jDoc.numPages; i++) {
+          pt.textContent = `OCR reading Page ${i}/${jDoc.numPages}...`;
+          const cv = document.createElement("canvas");
+          await renderPdfPage(jDoc, i, 2.0, cv);
+          const res = await window.Tesseract.recognize(cv, lang, {
+            logger: (m) => {
+              if (m.status === "recognizing text" && typeof m.progress === "number") {
+                pb.style.width = `${Math.round(((i - 1 + m.progress) / jDoc.numPages) * 100)}%`;
+                pt.textContent = `OCR reading Page ${i}/${jDoc.numPages} — ${Math.round(m.progress * 100)}%`;
+              }
+            }
+          });
+          const txt = String(res?.data?.text || "").trim();
+          ocrPages.push({ num: i, lines: txt.split(/\r?\n/).map((l) => l.trim()).filter(Boolean), text: txt });
+        }
+        pb.style.width = "100%";
+        pt.textContent = "OCR complete! Preview updated below.";
+        if (onDone) onDone(ocrPages);
+      } catch (err) {
+        setStatus(statusEl, err.message || "OCR failed.", "error");
+      } finally {
+        btn.disabled = false; btn.textContent = "🔍 Run Local OCR";
+      }
+    });
+  }
+
+  /* ---- 1. PRO PDF TO WORD (.DOCX / Hybrid .DOCX / .DOC) ---- */
+  function mountPdfToWord(tool, ctx) {
+    let file = null, pdfBytes = null, pages = [];
+    ctx.body.innerHTML = `
+      <div class="form-grid" style="margin-bottom:10px">
+        <div class="field-group">
+          <label>Output Word Format</label>
+          <select id="pwFmt" class="ctrl-select">
+            <option value="docx" selected>Real Editable Word (.DOCX — Recommended)</option>
+            <option value="hybrid">Hybrid Word (.DOCX — Page Images + Editable Text)</option>
+            <option value="doc">Rich Formatted Word (.DOC)</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label>Font Family</label>
+          <select id="pwFont" class="ctrl-select">
+            <option value="Calibri" selected>Calibri</option>
+            <option value="Arial">Arial</option>
+            <option value="Times New Roman">Times New Roman</option>
+            <option value="Georgia">Georgia</option>
+            <option value="Verdana">Verdana</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label>Font Size (pt)</label>
+          <select id="pwSize" class="ctrl-select"><option value="10">10 pt</option><option value="11" selected>11 pt</option><option value="12">12 pt</option><option value="13">13 pt</option><option value="14">14 pt</option></select>
+        </div>
+        <div class="field-group">
+          <label>Line Spacing</label>
+          <select id="pwSpace" class="ctrl-select"><option value="1.0">Single (1.0)</option><option value="1.15" selected>Standard (1.15)</option><option value="1.5">Wide (1.5)</option></select>
+        </div>
+        <div class="field-group">
+          <label>Pages (blank = all)</label>
+          <input id="pwRange" class="ctrl-input" placeholder="e.g. 1-3, 5" />
+        </div>
+      </div>
+      <div class="studio-toolbar" style="margin-bottom:8px">
+        <label class="crop-check-row"><input type="checkbox" id="pwBreaks" checked /><span>Insert Page Breaks</span></label>
+        <label class="crop-check-row"><input type="checkbox" id="pwHeaders" checked /><span>Add "Page X" Labels</span></label>
+      </div>
+      <div id="pwOcrWrap" hidden></div>
+      <div class="sum-stats-grid" id="pwStats" hidden></div>
+      <div class="office-doc-preview" id="pwPreview">
+        <div class="live-preview-placeholder">Upload a PDF above to preview your formatted Word document live.</div>
+      </div>
+      <div class="studio-footer">
+        <div class="studio-status" id="pwStatus">Choose a PDF file above.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn-secondary" id="pwCopy">Copy Text</button>
+          <button type="button" class="btn-primary-green" id="pwSave">📄 Create Word Document</button>
+        </div>
+      </div>
+    `;
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("pwStatus");
+
+    function getSelectedPages() {
+      if (!pages.length) return [];
+      const r = el("pwRange").value.trim();
+      if (!r) return pages;
+      const set = new Set(parsePageRanges(r, pages.length));
+      return pages.filter((_, i) => set.has(i));
+    }
+
+    function renderPreview() {
+      const sel = getSelectedPages();
+      if (!sel.length) { el("pwPreview").innerHTML = `<div class="live-preview-placeholder">No pages loaded.</div>`; el("pwStats").hidden = true; return; }
+      const totalWords = sel.reduce((acc, p) => acc + p.text.split(/\s+/).filter(Boolean).length, 0);
+      const totalChars = sel.reduce((acc, p) => acc + p.text.length, 0);
+      el("pwStats").hidden = false;
+      el("pwStats").innerHTML = `
+        <div class="sum-stat-card"><div class="sum-stat-val">${sel.length}</div><div class="sum-stat-lbl">Pages</div></div>
+        <div class="sum-stat-card"><div class="sum-stat-val">${totalWords.toLocaleString()}</div><div class="sum-stat-lbl">Words</div></div>
+        <div class="sum-stat-card"><div class="sum-stat-val">${totalChars.toLocaleString()}</div><div class="sum-stat-lbl">Characters</div></div>
+        <div class="sum-stat-card"><div class="sum-stat-val">${el("pwFmt").value.toUpperCase()}</div><div class="sum-stat-lbl">Format</div></div>`;
+      const prev = el("pwPreview");
+      prev.style.fontFamily = el("pwFont").value + ", Arial, sans-serif";
+      prev.style.fontSize = el("pwSize").value + "pt";
+      prev.style.lineHeight = el("pwSpace").value;
+      const showHdr = el("pwHeaders").checked;
+      prev.innerHTML = sel.map((pg) => {
+        const body = (pg.lines && pg.lines.length)
+          ? pg.lines.map((l) => `<p style="margin:0 0 6px">${esc(l)}</p>`).join("")
+          : `<p style="color:#94a3b8"><em>(No selectable text on this page)</em></p>`;
+        return `${showHdr ? `<div class="office-doc-pg-sep">Page ${pg.num}</div>` : `<hr style="border:none;border-top:1px dashed #cbd5e1;margin:10px 0"/>`}${body}`;
+      }).join("");
+    }
+
+    ["pwFmt", "pwFont", "pwSize", "pwSpace", "pwRange", "pwBreaks", "pwHeaders"].forEach((id) => {
+      el(id).addEventListener("input", renderPreview);
+      el(id).addEventListener("change", renderPreview);
+    });
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount"); if (rm) rm.innerHTML = "";
+      el("pwOcrWrap").hidden = true; el("pwOcrWrap").innerHTML = "";
+      if (!files.length) return;
+      file = files[0];
+      try {
+        setStatus(statusEl, "Extracting structured pages locally...");
+        pdfBytes = await readBytes(file);
+        const jsDoc = await openPdfJs(pdfBytes);
+        pages = [];
+        let realChars = 0;
+        for (let i = 1; i <= jsDoc.numPages; i++) {
+          const { rows } = await extractPdfLinesWithCoords(jsDoc, i);
+          const lines = rowsToCleanText(rows);
+          const text = lines.join("\n");
+          realChars += text.length;
+          pages.push({ num: i, lines, text });
+        }
+        renderPreview();
+        if (realChars < 10) {
+          renderInlineOcrBanner(el("pwOcrWrap"), pdfBytes, jsDoc.numPages, statusEl, (ocrPages) => {
+            pages = ocrPages;
+            renderPreview();
+            setStatus(statusEl, "OCR text loaded into Word preview! Click Create Word Document.", "success");
+          });
+          setStatus(statusEl, "Image-only PDF detected — click Run Local OCR above or switch to Hybrid DOCX.", "error");
+        } else {
+          setStatus(statusEl, `Ready! Extracted ${jsDoc.numPages} page(s) into live Word preview.`, "success");
+        }
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+
+    el("pwCopy").addEventListener("click", () => {
+      const txt = getSelectedPages().map((p) => `--- Page ${p.num} ---\n${p.text}`).join("\n\n");
+      if (!txt) return;
+      navigator.clipboard?.writeText(txt);
+      window.showToast("Word text copied!");
+    });
+
+    el("pwSave").addEventListener("click", async () => {
+      const sel = getSelectedPages();
+      if (!sel.length || !pdfBytes) { setStatus(statusEl, "Upload a PDF file first.", "error"); return; }
+      const mode = el("pwFmt").value;
+      const font = el("pwFont").value;
+      const fontSize = Number(el("pwSize").value) || 11;
+      const lineSpacing = Number(el("pwSpace").value) || 1.15;
+      try {
+        if (mode === "doc") {
+          const html = `<html><head><meta charset="utf-8"><style>body{font-family:'${font}',Arial,sans-serif;font-size:${fontSize}pt;line-height:${lineSpacing}}</style></head><body>${
+            sel.map((p, idx) => `${el("pwBreaks").checked && idx > 0 ? '<div style="page-break-before:always"></div>' : ""}${el("pwHeaders").checked ? `<h3 style="color:#2563eb">Page ${p.num}</h3>` : ""}${(p.lines || []).map((l) => `<p>${esc(l)}</p>`).join("")}`).join("")
+          }</body></html>`;
+          downloadBlob(new Blob([html], { type: "application/msword" }), `${baseName(file.name)}.doc`);
+          setStatus(statusEl, "Rich .DOC ready — click Download below!", "success");
+          return;
+        }
+        if (mode === "hybrid") {
+          setStatus(statusEl, "Rendering crisp page images for Hybrid .DOCX...");
+          const jsDoc = await openPdfJs(pdfBytes);
+          for (const p of sel) {
+            const cv = document.createElement("canvas");
+            await renderPdfPage(jsDoc, p.num, 1.8, cv);
+            p.imgDataUrl = cv.toDataURL("image/jpeg", 0.85);
+            p.imgW = cv.width; p.imgH = cv.height;
+          }
+        }
+        const blob = await buildDocxBlob(sel, { mode, font, fontSize, lineSpacing, pageBreaks: el("pwBreaks").checked, pageHeaders: el("pwHeaders").checked });
+        downloadBlob(blob, `${baseName(file.name)}.docx`);
+        setStatus(statusEl, `Real Word .DOCX ready (${fmtSize(blob.size)}) — click Download below!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+  }
+
+  /* ---- 2. PRO PDF TO EXCEL (Smart Columns + Live Editable Grid + Real .XLSX) ---- */
+  function mountPdfToExcel(tool, ctx) {
+    let file = null, pdfBytes = null, rawPagesRows = [], sheets = [], activeSheetIdx = 0;
+
+    ctx.body.innerHTML = `
+      <div class="form-grid" style="margin-bottom:10px">
+        <div class="field-group">
+          <label>Output Format</label>
+          <select id="pxFmt" class="ctrl-select">
+            <option value="xlsx" selected>Real Excel Workbook (.XLSX — Recommended)</option>
+            <option value="csv">CSV Spreadsheet (.csv)</option>
+            <option value="tsv">TSV Tab-Separated (.tsv)</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label>Sheet Layout</label>
+          <select id="pxSheets" class="ctrl-select">
+            <option value="combined" selected>Combine All Pages in 1 Sheet</option>
+            <option value="separate">Separate Sheet Tab per PDF Page</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label>Column Gap Sensitivity: <strong id="pxGapV">1.45x</strong></label>
+          <input id="pxGap" type="range" min="0.8" max="3.0" step="0.05" value="1.45" />
+        </div>
+        <div class="field-group">
+          <label>Pages (blank = all)</label>
+          <input id="pxRange" class="ctrl-input" placeholder="e.g. 1-3, 5" />
+        </div>
+      </div>
+      <div class="studio-toolbar" style="margin-bottom:8px">
+        <label class="crop-check-row"><input type="checkbox" id="pxHeader" checked /><span>Style Row 1 as Bold Header</span></label>
+        <label class="crop-check-row"><input type="checkbox" id="pxBom" checked /><span>UTF-8 BOM (Hindi/Excel safe CSV)</span></label>
+        <select id="pxSheetPick" class="ctrl-select" style="display:none;max-width:180px"></select>
+      </div>
+      <div id="pxOcrWrap" hidden></div>
+      <div class="sum-stats-grid" id="pxStats" hidden></div>
+      <div class="office-table-wrap" id="pxTableWrap">
+        <div class="live-preview-placeholder" style="padding:28px">Upload a PDF above to detect table columns and edit cells live before exporting to Excel!</div>
+      </div>
+      <div class="studio-footer">
+        <div class="studio-status" id="pxStatus">Choose a PDF file above.</div>
+        <button type="button" class="btn-primary-green" id="pxSave">📊 Create Excel Workbook</button>
+      </div>
+    `;
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("pxStatus");
+
+    function rebuildSheets() {
+      const gap = Number(el("pxGap").value) || 1.45;
+      el("pxGapV").textContent = gap.toFixed(2) + "x";
+      const rStr = el("pxRange").value.trim();
+      const idxs = rStr ? new Set(parsePageRanges(rStr, rawPagesRows.length)) : null;
+      const picked = rawPagesRows.filter((_, i) => !idxs || idxs.has(i));
+      const separate = el("pxSheets").value === "separate";
+
+      if (separate) {
+        sheets = picked.map((p) => ({ name: `Page ${p.num}`, rows: rowsToTableCells(p.rows, gap) }));
+      } else {
+        const allRows = [];
+        picked.forEach((p) => { allRows.push(...rowsToTableCells(p.rows, gap)); });
+        sheets = [{ name: "Sheet1", rows: allRows }];
+      }
+      activeSheetIdx = Math.min(activeSheetIdx, Math.max(0, sheets.length - 1));
+      renderTable();
+    }
+
+    function renderTable() {
+      const pick = el("pxSheetPick");
+      if (sheets.length > 1) {
+        pick.style.display = "inline-block";
+        pick.innerHTML = sheets.map((s, i) => `<option value="${i}" ${i === activeSheetIdx ? "selected" : ""}>${esc(s.name)} (${s.rows.length} rows)</option>`).join("");
+      } else {
+        pick.style.display = "none";
+      }
+      const cur = sheets[activeSheetIdx];
+      if (!cur || !cur.rows.length) {
+        el("pxStats").hidden = true;
+        el("pxTableWrap").innerHTML = `<div class="live-preview-placeholder" style="padding:28px">No table rows detected yet.</div>`;
+        return;
+      }
+      const maxCols = cur.rows.reduce((m, r) => Math.max(m, r.length), 1);
+      const totalRows = sheets.reduce((acc, s) => acc + s.rows.length, 0);
+      el("pxStats").hidden = false;
+      el("pxStats").innerHTML = `
+        <div class="sum-stat-card"><div class="sum-stat-val">${sheets.length}</div><div class="sum-stat-lbl">Sheets</div></div>
+        <div class="sum-stat-card"><div class="sum-stat-val">${totalRows}</div><div class="sum-stat-lbl">Total Rows</div></div>
+        <div class="sum-stat-card"><div class="sum-stat-val">${maxCols}</div><div class="sum-stat-lbl">Columns</div></div>
+        <div class="sum-stat-card"><div class="sum-stat-val">${el("pxFmt").value.toUpperCase()}</div><div class="sum-stat-lbl">Format</div></div>`;
+
+      const boldHdr = el("pxHeader").checked;
+      const shown = cur.rows.slice(0, 120);
+      const hdrHtml = `<thead><tr>${Array.from({ length: maxCols }, (_, ci) => `<th>${excelColLetter(ci)}</th>`).join("")}</tr></thead>`;
+      const bodyHtml = shown.map((r, ri) => {
+        const tag = boldHdr && ri === 0 ? "th" : "td";
+        return `<tr>${Array.from({ length: maxCols }, (_, ci) => `<${tag} contenteditable="true" data-r="${ri}" data-c="${ci}">${esc(r[ci] || "")}</${tag}>`).join("")}</tr>`;
+      }).join("");
+      el("pxTableWrap").innerHTML = `<table class="office-table">${hdrHtml}<tbody>${bodyHtml}</tbody></table>` +
+        (cur.rows.length > 120 ? `<div style="padding:8px;font-size:0.78rem;color:var(--text-muted)">Showing first 120 of ${cur.rows.length} rows — all rows are included in export.</div>` : "");
+
+      el("pxTableWrap").querySelectorAll("[contenteditable='true']").forEach((cell) => {
+        cell.addEventListener("input", () => {
+          const ri = Number(cell.dataset.r), ci = Number(cell.dataset.c);
+          if (!cur.rows[ri]) return;
+          cur.rows[ri][ci] = cell.textContent;
+        });
+      });
+    }
+
+    ["pxGap", "pxRange", "pxSheets"].forEach((id) => {
+      el(id).addEventListener("input", rebuildSheets);
+      el(id).addEventListener("change", rebuildSheets);
+    });
+    ["pxFmt", "pxHeader"].forEach((id) => el(id).addEventListener("change", renderTable));
+    el("pxSheetPick").addEventListener("change", (e) => { activeSheetIdx = Number(e.target.value) || 0; renderTable(); });
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount"); if (rm) rm.innerHTML = "";
+      el("pxOcrWrap").hidden = true; el("pxOcrWrap").innerHTML = "";
+      if (!files.length) return;
+      file = files[0];
+      try {
+        setStatus(statusEl, "Detecting table rows & columns locally...");
+        pdfBytes = await readBytes(file);
+        const jsDoc = await openPdfJs(pdfBytes);
+        rawPagesRows = [];
+        let totalItems = 0;
+        for (let i = 1; i <= jsDoc.numPages; i++) {
+          const { rows } = await extractPdfLinesWithCoords(jsDoc, i);
+          totalItems += rows.length;
+          rawPagesRows.push({ num: i, rows });
+        }
+        rebuildSheets();
+        if (totalItems === 0) {
+          renderInlineOcrBanner(el("pxOcrWrap"), pdfBytes, jsDoc.numPages, statusEl, (ocrPages) => {
+            sheets = [{ name: "OCR_Data", rows: ocrPages.flatMap((p) => p.lines.map((ln) => ln.split(/\s{2,}|\t/))) }];
+            renderTable();
+            setStatus(statusEl, "OCR rows loaded! Click cells to tweak or export Excel.", "success");
+          });
+          setStatus(statusEl, "Image-only PDF detected — click Run Local OCR above.", "error");
+        } else {
+          setStatus(statusEl, `Detected tables across ${jsDoc.numPages} page(s). Adjust Column Gap slider or edit cells directly!`, "success");
+        }
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+
+    el("pxSave").addEventListener("click", async () => {
+      if (!sheets.length || !sheets.some((s) => s.rows.length)) { setStatus(statusEl, "Upload a PDF first.", "error"); return; }
+      const fmt = el("pxFmt").value;
+      try {
+        if (fmt === "xlsx") {
+          const blob = await buildXlsxBlob(sheets, { boldHeader: el("pxHeader").checked });
+          downloadBlob(blob, `${baseName(file.name)}.xlsx`);
+          setStatus(statusEl, `Real Excel .XLSX ready (${fmtSize(blob.size)}) — click Download below!`, "success");
+        } else {
+          const delim = fmt === "tsv" ? "\t" : ",";
+          const allRows = sheets.flatMap((s) => s.rows);
+          const text = allRows.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(delim)).join("\r\n");
+          const bom = el("pxBom").checked ? "\uFEFF" : "";
+          downloadBlob(new Blob([bom + text], { type: fmt === "tsv" ? "text/tab-separated-values;charset=utf-8" : "text/csv;charset=utf-8" }), `${baseName(file.name)}.${fmt}`);
+          setStatus(statusEl, `${fmt.toUpperCase()} ready — click Download below!`, "success");
+        }
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+  }
+
+  /* ---- 3. NEW! PRO PDF TO POWERPOINT (Real .PPTX + Speaker Notes!) ---- */
+  function mountPdfToPpt(tool, ctx) {
+    let file = null, pdfBytes = null, slidesMeta = [];
+
+    ctx.body.innerHTML = `
+      <div class="form-grid" style="margin-bottom:10px">
+        <div class="field-group">
+          <label>Slide Aspect Ratio</label>
+          <select id="ppRatio" class="ctrl-select">
+            <option value="16x9" selected>16:9 Widescreen (Modern PPT)</option>
+            <option value="4x3">4:3 Standard</option>
+            <option value="match">Match PDF Page Ratio</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label>Slide Fit Mode</label>
+          <select id="ppFit" class="ctrl-select">
+            <option value="contain" selected>Fit Inside (No Crop)</option>
+            <option value="cover">Fill Slide (Crop Edges)</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label>Slide Resolution (DPI)</label>
+          <select id="ppDpi" class="ctrl-select"><option value="150">150 DPI (Compact)</option><option value="200" selected>200 DPI (Sharp)</option><option value="250">250 DPI (Ultra)</option></select>
+        </div>
+        <div class="field-group">
+          <label>Slide Background</label>
+          <input id="ppBg" type="color" value="#ffffff" class="ctrl-color" style="width:100%;height:34px" />
+        </div>
+      </div>
+      <div class="studio-toolbar" style="margin-bottom:8px">
+        <label class="crop-check-row"><input type="checkbox" id="ppNotes" checked /><span>Include PDF text as PowerPoint Speaker Notes</span></label>
+        <button type="button" class="tool-btn" id="ppAll">✓ Select All</button>
+        <button type="button" class="tool-btn" id="ppNone">Clear</button>
+      </div>
+      <div class="split-summary-box" id="ppSummary">Upload a PDF above to preview every slide before generating a real <strong>.PPTX</strong> PowerPoint presentation.</div>
+      <div class="canvas-stage">
+        <div class="canvas-empty-msg" id="ppEmpty">Upload a PDF above to preview slides live.</div>
+        <div class="split-thumb-grid" id="ppGrid" style="display:none"></div>
+      </div>
+      <div class="studio-footer">
+        <div class="studio-status" id="ppStatus">Choose a PDF file above.</div>
+        <button type="button" class="btn-primary-green" id="ppSave">📽️ Create PowerPoint (.PPTX)</button>
+      </div>
+    `;
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("ppStatus");
+
+    function renderGrid() {
+      if (!slidesMeta.length) { el("ppGrid").style.display = "none"; el("ppEmpty").style.display = "flex"; return; }
+      el("ppEmpty").style.display = "none"; el("ppGrid").style.display = "grid";
+      const bg = el("ppBg").value || "#ffffff";
+      const picked = slidesMeta.filter((s) => s.selected).length;
+      el("ppSummary").innerHTML = `<strong>Selected: ${picked} of ${slidesMeta.length} slide(s)</strong> (${el("ppRatio").value}) — click any slide to include/skip.`;
+      el("ppGrid").innerHTML = slidesMeta.map((s, i) => `
+        <div class="thumb-card split-card ${s.selected ? "selected" : "split-dim"}" data-sl="${i}" style="cursor:pointer">
+          <div class="split-card-badge">${s.selected ? `Slide #${i + 1}` : "Skip"}</div>
+          <div class="split-thumb-wrap" style="aspect-ratio:${el("ppRatio").value === "4x3" ? "4/3" : "16/9"};background:${bg}">
+            <img src="${s.thumb}" alt="Slide ${i + 1}" />
+          </div>
+          <div class="thumb-meta">Page ${s.num}${s.notes ? " • +Notes" : ""}</div>
+        </div>
+      `).join("");
+      el("ppGrid").querySelectorAll("[data-sl]").forEach((card) => {
+        card.addEventListener("click", () => {
+          const i = Number(card.dataset.sl);
+          slidesMeta[i].selected = !slidesMeta[i].selected;
+          renderGrid();
+        });
+      });
+    }
+
+    ["ppRatio", "ppBg"].forEach((id) => el(id).addEventListener("change", renderGrid));
+    el("ppAll").addEventListener("click", () => { slidesMeta.forEach((s) => { s.selected = true; }); renderGrid(); });
+    el("ppNone").addEventListener("click", () => { slidesMeta.forEach((s) => { s.selected = false; }); renderGrid(); });
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount"); if (rm) rm.innerHTML = "";
+      if (!files.length) { slidesMeta = []; renderGrid(); return; }
+      file = files[0];
+      try {
+        setStatus(statusEl, "Rendering slide thumbnails...");
+        pdfBytes = await readBytes(file);
+        const jsDoc = await openPdfJs(pdfBytes);
+        slidesMeta = [];
+        for (let i = 1; i <= jsDoc.numPages; i++) {
+          const cv = document.createElement("canvas");
+          await renderPdfPage(jsDoc, i, 0.4, cv);
+          const { rows } = await extractPdfLinesWithCoords(jsDoc, i);
+          const notes = rowsToCleanText(rows).join("\n");
+          slidesMeta.push({ num: i, thumb: cv.toDataURL("image/jpeg", 0.8), notes, selected: true });
+        }
+        renderGrid();
+        setStatus(statusEl, `Loaded ${slidesMeta.length} slide(s). Adjust ratio/notes and click Create PowerPoint!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+
+    el("ppSave").addEventListener("click", async () => {
+      const chosen = slidesMeta.filter((s) => s.selected);
+      if (!chosen.length || !pdfBytes) { setStatus(statusEl, "Select at least 1 slide first.", "error"); return; }
+      try {
+        const dpi = Number(el("ppDpi").value) || 200;
+        const scale = dpi / 72;
+        const jsDoc = await openPdfJs(pdfBytes);
+        const built = [];
+        for (let k = 0; k < chosen.length; k++) {
+          const s = chosen[k];
+          setStatus(statusEl, `Rendering slide ${k + 1} / ${chosen.length} (${dpi} DPI)...`);
+          const cv = document.createElement("canvas");
+          await renderPdfPage(jsDoc, s.num, scale, cv);
+          built.push({ dataUrl: cv.toDataURL("image/jpeg", 0.9), w: cv.width, h: cv.height, notes: s.notes });
+        }
+        const blob = await buildPptxBlob(built, {
+          ratio: el("ppRatio").value,
+          fit: el("ppFit").value,
+          bgColor: el("ppBg").value,
+          includeNotes: el("ppNotes").checked
+        });
+        downloadBlob(blob, `${baseName(file.name)}.pptx`);
+        setStatus(statusEl, `PowerPoint .PPTX ready: ${built.length} slide(s) (${fmtSize(blob.size)})!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+  }
+
+  /* ---- 4. PRO PDF TEXT EXTRACTOR + ON-DEVICE OCR + FIND & REPLACE ---- */
+  function mountPdfOcr(tool, ctx) {
+    let file = null, pdfBytes = null, pages = [];
+
+    ctx.body.innerHTML = `
+      <div class="studio-toolbar" style="margin-bottom:8px">
+        <label class="crop-check-row"><input type="checkbox" id="ocJoin" /><span>Join Broken Hyphenated Lines</span></label>
+        <label class="crop-check-row"><input type="checkbox" id="ocNoBlank" /><span>Remove Extra Blank Lines</span></label>
+        <label class="crop-check-row"><input type="checkbox" id="ocHeaders" checked /><span>Include Page Headers</span></label>
+      </div>
+      <div class="office-fr-row" style="margin-bottom:8px">
+        <input type="text" id="ocFind" class="ctrl-input" placeholder="Find word or text..." />
+        <input type="text" id="ocRep" class="ctrl-input" placeholder="Replace with..." />
+        <button type="button" class="tool-btn" id="ocRepBtn">Replace All</button>
+      </div>
+      <div id="ocOcrWrap" hidden></div>
+      <div class="sum-stats-grid" id="ocStats" hidden></div>
+      <textarea id="ocOut" class="ctrl-textarea" rows="13" placeholder="Upload any PDF (digital or scanned!) above to extract text locally..."></textarea>
+      <div class="studio-footer">
+        <div class="studio-status" id="ocStatus">Choose a PDF file above.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn-secondary" id="ocCopy">Copy Text</button>
+          <button type="button" class="btn-secondary" id="ocDocx">⚙️ Create Word (.DOCX)</button>
+          <button type="button" class="btn-primary-green" id="ocTxt">⚙️ Create TXT</button>
+        </div>
+      </div>
+    `;
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("ocStatus");
+
+    function updateStats(txt) {
+      const words = txt.trim() ? txt.trim().split(/\s+/).length : 0;
+      const lines = txt.trim() ? txt.split(/\r?\n/).length : 0;
+      el("ocStats").hidden = !txt.length;
+      el("ocStats").innerHTML = `
+        <div class="sum-stat-card"><div class="sum-stat-val">${pages.length}</div><div class="sum-stat-lbl">Pages</div></div>
+        <div class="sum-stat-card"><div class="sum-stat-val">${words.toLocaleString()}</div><div class="sum-stat-lbl">Words</div></div>
+        <div class="sum-stat-card"><div class="sum-stat-val">${lines.toLocaleString()}</div><div class="sum-stat-lbl">Lines</div></div>
+        <div class="sum-stat-card"><div class="sum-stat-val">${txt.length.toLocaleString()}</div><div class="sum-stat-lbl">Chars</div></div>`;
+    }
+
+    function rebuildText() {
+      const join = el("ocJoin").checked, noBlank = el("ocNoBlank").checked, hdr = el("ocHeaders").checked;
+      const text = pages.map((p) => {
+        let body = p.text || "";
+        if (join) body = body.replace(/-\r?\n(?=[a-zA-Z])/g, "");
+        if (noBlank) body = body.replace(/\n{2,}/g, "\n").trim();
+        return hdr ? `--- Page ${p.num} ---\n${body}` : body;
+      }).join("\n\n").trim();
+      el("ocOut").value = text;
+      updateStats(text);
+    }
+
+    ["ocJoin", "ocNoBlank", "ocHeaders"].forEach((id) => el(id).addEventListener("change", rebuildText));
+    el("ocOut").addEventListener("input", () => updateStats(el("ocOut").value));
+    el("ocRepBtn").addEventListener("click", () => {
+      const f = el("ocFind").value, r = el("ocRep").value;
+      if (!f) return;
+      const parts = el("ocOut").value.split(f);
+      const count = parts.length - 1;
+      el("ocOut").value = parts.join(r);
+      updateStats(el("ocOut").value);
+      window.showToast(count ? `Replaced ${count} match(es)!` : "No matches found.");
+    });
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount"); if (rm) rm.innerHTML = "";
+      el("ocOcrWrap").hidden = true; el("ocOcrWrap").innerHTML = "";
+      if (!files.length) return;
+      file = files[0];
+      try {
+        pdfBytes = await readBytes(file);
+        const jsDoc = await openPdfJs(pdfBytes);
+        pages = [];
+        let realChars = 0;
+        for (let i = 1; i <= jsDoc.numPages; i++) {
+          const { rows } = await extractPdfLinesWithCoords(jsDoc, i);
+          const lines = rowsToCleanText(rows);
+          const text = lines.join("\n");
+          realChars += text.length;
+          pages.push({ num: i, lines, text });
+        }
+        rebuildText();
+        if (realChars < 10) {
+          renderInlineOcrBanner(el("ocOcrWrap"), pdfBytes, jsDoc.numPages, statusEl, (ocrPages) => {
+            pages = ocrPages; rebuildText();
+            setStatus(statusEl, "OCR text extracted cleanly!", "success");
+          });
+          setStatus(statusEl, "Scanned PDF detected — click Run Local OCR above!", "error");
+        } else {
+          setStatus(statusEl, `Extracted text from ${jsDoc.numPages} page(s)!`, "success");
+        }
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+
+    el("ocCopy").addEventListener("click", () => { if (el("ocOut").value) { navigator.clipboard?.writeText(el("ocOut").value); window.showToast("Copied!"); } });
+    el("ocTxt").addEventListener("click", () => {
+      if (!el("ocOut").value.trim()) { setStatus(statusEl, "Extract text first.", "error"); return; }
+      downloadBlob(new Blob([el("ocOut").value], { type: "text/plain;charset=utf-8" }), `${baseName(file?.name)}-ocr.txt`);
+    });
+    el("ocDocx").addEventListener("click", async () => {
+      if (!el("ocOut").value.trim()) { setStatus(statusEl, "Extract text first.", "error"); return; }
+      const blob = await buildDocxBlob([{ num: 1, lines: el("ocOut").value.split(/\r?\n/), text: el("ocOut").value }], { font: "Calibri", fontSize: 11, lineSpacing: 1.15, pageHeaders: false, pageBreaks: false });
+      downloadBlob(blob, `${baseName(file?.name)}-ocr.docx`);
+    });
+  }
+
+  /* ---- 5. NEW! WORD (.DOCX / .DOC / .TXT) TO PDF ---- */
+  function mountWordToPdf(tool, ctx) {
+    let file = null, paragraphs = [];
+
+    ctx.body.innerHTML = `
+      <div class="form-grid" style="margin-bottom:10px">
+        <div class="field-group"><label>Paper Size</label><select id="wpSize" class="ctrl-select"><option value="A4" selected>A4</option><option value="Letter">Letter</option><option value="Legal">Legal</option><option value="A5">A5</option></select></div>
+        <div class="field-group"><label>Font Size (pt)</label><select id="wpFont" class="ctrl-select"><option value="10">10 pt</option><option value="11" selected>11 pt</option><option value="12">12 pt</option><option value="14">14 pt</option></select></div>
+        <div class="field-group"><label>Margin (px)</label><input id="wpMargin" type="number" min="24" max="120" value="56" class="ctrl-input" /></div>
+        <div class="field-group"><label>Heading Color</label><input id="wpColor" type="color" value="#1d4ed8" class="ctrl-color" style="width:100%;height:34px" /></div>
+      </div>
+      <div class="office-doc-preview" id="wpPreview">
+        <div class="live-preview-placeholder">Upload a <strong>.docx</strong>, <strong>.doc</strong>, or <strong>.txt</strong> file above to preview and convert it to a crisp PDF.</div>
+      </div>
+      <div class="studio-footer">
+        <div class="studio-status" id="wpStatus">Choose a Word (.docx / .doc) file above.</div>
+        <button type="button" class="btn-primary-green" id="wpSave">⚙️ Create PDF</button>
+      </div>
+    `;
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("wpStatus");
+
+    function renderPrev() {
+      if (!paragraphs.length) return;
+      const fs = Number(el("wpFont").value) || 11;
+      const col = el("wpColor").value || "#1d4ed8";
+      el("wpPreview").style.fontSize = fs + "pt";
+      el("wpPreview").innerHTML = paragraphs.map((p) =>
+        p.isHeading
+          ? `<h3 style="color:${col};margin:10px 0 4px;font-size:${fs + 3}pt">${esc(p.text)}</h3>`
+          : `<p style="margin:0 0 6px">${esc(p.text)}</p>`
+      ).join("");
+    }
+    ["wpFont", "wpColor"].forEach((id) => el(id).addEventListener("input", renderPrev));
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount"); if (rm) rm.innerHTML = "";
+      if (!files.length) return;
+      file = files[0];
+      try {
+        paragraphs = [];
+        if (/\.docx$/i.test(file.name)) {
+          if (!window.JSZip) throw new Error("ZIP engine still loading.");
+          const zip = await window.JSZip.loadAsync(await file.arrayBuffer());
+          const docXmlFile = zip.file("word/document.xml");
+          if (!docXmlFile) throw new Error("Invalid .docx file (missing word/document.xml).");
+          const xmlText = await docXmlFile.async("text");
+          const dom = new DOMParser().parseFromString(xmlText, "application/xml");
+          const pNodes = Array.from(dom.getElementsByTagName("w:p"));
+          pNodes.forEach((p) => {
+            const texts = Array.from(p.getElementsByTagName("w:t")).map((t) => t.textContent || "").join("").trim();
+            if (!texts) return;
+            const styleEl = p.getElementsByTagName("w:pStyle")[0];
+            const isHeading = !!(styleEl && /heading|title/i.test(styleEl.getAttribute("w:val") || "")) || (!!p.getElementsByTagName("w:b")[0] && texts.length < 75);
+            paragraphs.push({ text: texts, isHeading });
+          });
+        } else {
+          const raw = await file.text();
+          const cleaned = /<html|<body/i.test(raw)
+            ? raw.replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<\/p>|<\/div>|<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ")
+            : raw;
+          cleaned.split(/\r?\n/).forEach((ln) => {
+            const t = ln.trim();
+            if (t) paragraphs.push({ text: t, isHeading: t.length < 65 && t === t.toUpperCase() && /[A-Z]/.test(t) });
+          });
+        }
+        renderPrev();
+        setStatus(statusEl, `Loaded ${paragraphs.length} paragraph(s) from ${file.name}!`, "success");
+      } catch (err) { setStatus(statusEl, err.message || "Could not read Word file.", "error"); }
+    });
+
+    el("wpSave").addEventListener("click", async () => {
+      if (!paragraphs.length) { setStatus(statusEl, "Upload a Word file first.", "error"); return; }
+      try {
+        const { PDFDocument } = ensurePdfLib();
+        const doc = await PDFDocument.create();
+        const pgSize = PAGE_SIZES[el("wpSize").value] || PAGE_SIZES.A4;
+        const cw = Math.round(pgSize[0] * 2), ch = Math.round(pgSize[1] * 2);
+        const pad = Math.round((Number(el("wpMargin").value) || 56) * 1.4);
+        const fsPx = Math.round((Number(el("wpFont").value) || 11) * 2.1);
+        const hCol = el("wpColor").value || "#1d4ed8";
+
+        const makePg = () => {
+          const cv = document.createElement("canvas");
+          cv.width = cw; cv.height = ch;
+          const x = cv.getContext("2d");
+          x.fillStyle = "#ffffff"; x.fillRect(0, 0, cw, ch);
+          return { cv, x };
+        };
+        let { cv, x } = makePg();
+        const outPages = [cv];
+        let y = pad + fsPx;
+
+        paragraphs.forEach((p) => {
+          const font = `${p.isHeading ? "bold " : ""}${p.isHeading ? fsPx + 6 : fsPx}px Inter, 'Noto Sans Devanagari', Arial, sans-serif`;
+          x.font = font;
+          const words = p.text.split(/\s+/);
+          let line = "";
+          const flush = () => {
+            if (!line) return;
+            if (y > ch - pad) { ({ cv, x } = makePg()); outPages.push(cv); y = pad + fsPx; }
+            x.font = font;
+            x.fillStyle = p.isHeading ? hCol : "#0f172a";
+            x.fillText(line, pad, y);
+            y += Math.round((p.isHeading ? fsPx + 10 : fsPx + 8) * 1.25);
+            line = "";
+          };
+          words.forEach((w) => {
+            const t = line ? line + " " + w : w;
+            if (x.measureText(t).width > cw - pad * 2 && line) { flush(); line = w; }
+            else line = t;
+          });
+          flush();
+          y += p.isHeading ? 4 : 8;
+        });
+
+        for (const pcv of outPages) {
+          const blob = await new Promise((r) => pcv.toBlob(r, "image/jpeg", 0.92));
+          const img = await doc.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+          const pg = doc.addPage(pgSize);
+          pg.drawImage(img, { x: 0, y: 0, width: pgSize[0], height: pgSize[1] });
+        }
+        downloadBytes(await doc.save({ useObjectStreams: true }), `${baseName(file.name)}.pdf`);
+        setStatus(statusEl, `Converted to ${outPages.length}-page PDF!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+  }
+
+  /* ---- 6. NEW! EXCEL (.XLSX / .CSV / .TSV) TO PDF ---- */
+  function mountExcelToPdf(tool, ctx) {
+    let file = null, wbSheets = [], activeIdx = 0;
+
+    ctx.body.innerHTML = `
+      <div class="form-grid" style="margin-bottom:10px">
+        <div class="field-group"><label>Worksheet Tab</label><select id="epSheet" class="ctrl-select"><option>Upload Excel / CSV first</option></select></div>
+        <div class="field-group"><label>Orientation</label><select id="epOrient" class="ctrl-select"><option value="landscape" selected>Landscape (Best for Wide Tables)</option><option value="portrait">Portrait</option></select></div>
+        <div class="field-group"><label>Paper Size</label><select id="epSize" class="ctrl-select"><option value="A4" selected>A4</option><option value="Letter">Letter</option><option value="Legal">Legal</option></select></div>
+        <div class="field-group"><label>Header Color</label><input id="epColor" type="color" value="#2563eb" class="ctrl-color" style="width:100%;height:34px" /></div>
+      </div>
+      <div class="office-table-wrap" id="epPreview">
+        <div class="live-preview-placeholder" style="padding:28px">Upload an <strong>.xlsx</strong>, <strong>.csv</strong>, or <strong>.tsv</strong> file above to preview your spreadsheet before exporting to PDF.</div>
+      </div>
+      <div class="studio-footer">
+        <div class="studio-status" id="epStatus">Choose an Excel (.xlsx / .csv) file above.</div>
+        <button type="button" class="btn-primary-green" id="epSave">⚙️ Create Table PDF</button>
+      </div>
+    `;
+    const el = (id) => ctx.body.querySelector("#" + id);
+    const statusEl = el("epStatus");
+
+    function colRefToIdx(ref) {
+      const m = String(ref || "").match(/^([A-Z]+)/i);
+      if (!m) return 0;
+      let idx = 0;
+      for (const ch of m[1].toUpperCase()) idx = idx * 26 + (ch.charCodeAt(0) - 64);
+      return idx - 1;
+    }
+
+    async function parseXlsx(buf) {
+      const zip = await window.JSZip.loadAsync(buf);
+      let shared = [];
+      const sst = zip.file("xl/sharedStrings.xml");
+      if (sst) {
+        const dom = new DOMParser().parseFromString(await sst.async("text"), "application/xml");
+        shared = Array.from(dom.getElementsByTagName("si")).map((si) =>
+          Array.from(si.getElementsByTagName("t")).map((t) => t.textContent || "").join("")
+        );
+      }
+      const names = [];
+      const wb = zip.file("xl/workbook.xml");
+      if (wb) {
+        const dom = new DOMParser().parseFromString(await wb.async("text"), "application/xml");
+        Array.from(dom.getElementsByTagName("sheet")).forEach((s) => names.push(s.getAttribute("name") || "Sheet"));
+      }
+      const sheetFiles = Object.keys(zip.files).filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k)).sort((a, b) => {
+        const na = parseInt(a.match(/\d+/)[0], 10), nb = parseInt(b.match(/\d+/)[0], 10);
+        return na - nb;
+      });
+      const out = [];
+      for (let i = 0; i < sheetFiles.length; i++) {
+        const dom = new DOMParser().parseFromString(await zip.file(sheetFiles[i]).async("text"), "application/xml");
+        const rows = [];
+        Array.from(dom.getElementsByTagName("row")).forEach((rNode) => {
+          const row = [];
+          Array.from(rNode.getElementsByTagName("c")).forEach((c) => {
+            const ci = colRefToIdx(c.getAttribute("r"));
+            const tp = c.getAttribute("t");
+            let val = "";
+            if (tp === "s") {
+              const v = c.getElementsByTagName("v")[0];
+              val = v ? (shared[parseInt(v.textContent, 10)] || "") : "";
+            } else if (tp === "inlineStr") {
+              val = Array.from(c.getElementsByTagName("t")).map((t) => t.textContent || "").join("");
+            } else {
+              const v = c.getElementsByTagName("v")[0];
+              val = v ? v.textContent : "";
+            }
+            row[ci] = val;
+          });
+          if (row.some((x) => x !== undefined && String(x).trim() !== "")) rows.push(row.map((x) => x ?? ""));
+        });
+        out.push({ name: names[i] || `Sheet ${i + 1}`, rows });
+      }
+      return out;
+    }
+
+    function parseDelim(raw, delim) {
+      return raw.split(/\r?\n/).filter((l) => l.trim()).map((line) => {
+        const out = []; let cur = "", inQ = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (inQ) {
+            if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+            else if (ch === '"') inQ = false;
+            else cur += ch;
+          } else if (ch === '"') inQ = true;
+          else if (ch === delim) { out.push(cur.trim()); cur = ""; }
+          else cur += ch;
+        }
+        out.push(cur.trim());
+        return out;
+      });
+    }
+
+    function renderPrev() {
+      const sh = wbSheets[activeIdx];
+      if (!sh || !sh.rows.length) { el("epPreview").innerHTML = `<div class="live-preview-placeholder" style="padding:28px">Empty sheet.</div>`; return; }
+      const col = el("epColor").value || "#2563eb";
+      const maxC = sh.rows.reduce((m, r) => Math.max(m, r.length), 1);
+      const rows = sh.rows.slice(0, 100);
+      el("epPreview").innerHTML = `<table class="office-table"><thead><tr>${
+        Array.from({ length: maxC }, (_, i) => `<th style="background:${col};color:#fff">${esc(rows[0][i] || excelColLetter(i))}</th>`).join("")
+      }</tr></thead><tbody>${
+        rows.slice(1).map((r) => `<tr>${Array.from({ length: maxC }, (_, i) => `<td>${esc(r[i] || "")}</td>`).join("")}</tr>`).join("")
+      }</tbody></table>`;
+    }
+
+    el("epSheet").addEventListener("change", (e) => { activeIdx = Number(e.target.value) || 0; renderPrev(); });
+    el("epColor").addEventListener("input", renderPrev);
+
+    wireFilePicker(tool, ctx, async (files) => {
+      const rm = document.getElementById("resultPanelMount"); if (rm) rm.innerHTML = "";
+      if (!files.length) return;
+      file = files[0];
+      try {
+        if (/\.xlsx$/i.test(file.name)) {
+          wbSheets = await parseXlsx(await file.arrayBuffer());
+        } else {
+          const delim = /\.tsv$/i.test(file.name) ? "\t" : ",";
+          wbSheets = [{ name: baseName(file.name), rows: parseDelim(await file.text(), delim) }];
+        }
+        activeIdx = 0;
+        el("epSheet").innerHTML = wbSheets.map((s, i) => `<option value="${i}">${esc(s.name)} (${s.rows.length} rows)</option>`).join("");
+        renderPrev();
+        setStatus(statusEl, `Loaded ${wbSheets.length} sheet(s) from ${file.name}!`, "success");
+      } catch (err) { setStatus(statusEl, err.message || "Could not read spreadsheet.", "error"); }
+    });
+
+    el("epSave").addEventListener("click", async () => {
+      const sh = wbSheets[activeIdx];
+      if (!sh || !sh.rows.length) { setStatus(statusEl, "Upload a spreadsheet first.", "error"); return; }
+      try {
+        const { PDFDocument } = ensurePdfLib();
+        const doc = await PDFDocument.create();
+        const base = PAGE_SIZES[el("epSize").value] || PAGE_SIZES.A4;
+        const pgSize = el("epOrient").value === "landscape" ? [Math.max(...base), Math.min(...base)] : [Math.min(...base), Math.max(...base)];
+        const cw = Math.round(pgSize[0] * 2), ch = Math.round(pgSize[1] * 2), pad = 48;
+        const maxC = sh.rows.reduce((m, r) => Math.max(m, r.length), 1);
+        const colW = (cw - pad * 2) / maxC;
+        const rowH = 38;
+        const hCol = el("epColor").value || "#2563eb";
+
+        const makePg = () => {
+          const cv = document.createElement("canvas");
+          cv.width = cw; cv.height = ch;
+          const x = cv.getContext("2d");
+          x.fillStyle = "#ffffff"; x.fillRect(0, 0, cw, ch);
+          return { cv, x };
+        };
+        let { cv, x } = makePg();
+        const outPages = [cv];
+        let y = pad;
+
+        const drawRow = (r, isHdr) => {
+          if (y + rowH > ch - pad) { ({ cv, x } = makePg()); outPages.push(cv); y = pad; }
+          for (let c = 0; c < maxC; c++) {
+            const rx = pad + c * colW;
+            x.fillStyle = isHdr ? hCol : "#ffffff";
+            x.fillRect(rx, y, colW, rowH);
+            x.strokeStyle = "#cbd5e1"; x.lineWidth = 1;
+            x.strokeRect(rx, y, colW, rowH);
+            x.fillStyle = isHdr ? "#ffffff" : "#0f172a";
+            x.font = `${isHdr ? "bold " : ""}17px Inter, 'Noto Sans Devanagari', Arial, sans-serif`;
+            const txt = String(r[c] ?? "").slice(0, Math.max(6, Math.floor(colW / 9.5)));
+            x.fillText(txt, rx + 8, y + 25);
+          }
+          y += rowH;
+        };
+
+        drawRow(sh.rows[0], true);
+        for (let i = 1; i < sh.rows.length; i++) drawRow(sh.rows[i], false);
+
+        for (const pcv of outPages) {
+          const blob = await new Promise((r) => pcv.toBlob(r, "image/jpeg", 0.92));
+          const img = await doc.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+          const pg = doc.addPage(pgSize);
+          pg.drawImage(img, { x: 0, y: 0, width: pgSize[0], height: pgSize[1] });
+        }
+        downloadBytes(await doc.save({ useObjectStreams: true }), `${baseName(file.name)}.pdf`);
+        setStatus(statusEl, `Table PDF ready: ${outPages.length} page(s)!`, "success");
+      } catch (err) { setStatus(statusEl, err.message, "error"); }
+    });
+  }
+
+  /* =====================================================================
      15b. ADVANCED LOCAL PDF SUMMARIZER (Overview, Page-by-Page, Key Facts, OCR)
      ===================================================================== */
   function loadExternalScriptOnce(id, src) {
@@ -10543,7 +11947,12 @@
       if (["pdf-to-jpg", "pdf-to-png", "pdf-to-images-zip", "pdf-snapshot", "extract-pdf-images"].includes(id)) return mountPdfToImages(tool, ctx);
       if (id === "ai-summarizer") return mountPdfSummarizer(tool, ctx);
       if (id === "translate-pdf") return mountTranslatePdf(tool, ctx);
-      if (["pdf-ocr", "pdf-to-word", "pdf-to-excel"].includes(id)) return mountTextExtractor(tool, ctx);
+      if (id === "pdf-to-word") return mountPdfToWord(tool, ctx);
+      if (id === "pdf-to-excel") return mountPdfToExcel(tool, ctx);
+      if (id === "pdf-to-ppt") return mountPdfToPpt(tool, ctx);
+      if (id === "pdf-ocr") return mountPdfOcr(tool, ctx);
+      if (id === "word-to-pdf") return mountWordToPdf(tool, ctx);
+      if (id === "excel-to-pdf") return mountExcelToPdf(tool, ctx);
       if (["pdf-info", "compare-pdfs", "unlock-pdf"].includes(id)) return mountInfoCompare(tool, ctx);
       if (["compress-image-kb", "image-resizer", "image-to-webp", "png-to-jpg", "rotate-flip-image"].includes(id)) return mountImageTool(tool, ctx);
       if (id === "exam-signature-resizer") return mountExamSignature(tool, ctx);
