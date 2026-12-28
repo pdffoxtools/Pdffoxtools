@@ -75,9 +75,12 @@
       "pdf-to-jpg": "PDF से JPG",
       "pdf-to-png": "PDF से PNG",
       "pdf-to-images-zip": "PDF से इमेज (ZIP)",
-      "pdf-ocr": "PDF टेक्स्ट एक्सट्रैक्टर",
+      "pdf-ocr": "PDF टेक्स्ट एक्सट्रैक्टर (OCR)",
       "pdf-to-word": "PDF से Word",
       "pdf-to-excel": "PDF से Excel",
+      "pdf-to-ppt": "PDF से PowerPoint",
+      "word-to-pdf": "Word से PDF",
+      "excel-to-pdf": "Excel से PDF",
       "ai-summarizer": "PDF सारांश (Summarizer)",
       "translate-pdf": "PDF अनुवाद करें",
       "compress-image-kb": "इमेज सही KB में कम्प्रेस करें",
@@ -159,9 +162,12 @@
       "pdf-to-jpg": "PDF ते JPG",
       "pdf-to-png": "PDF ते PNG",
       "pdf-to-images-zip": "PDF ते इमेज (ZIP)",
-      "pdf-ocr": "PDF मजकूर एक्सट्रॅक्टर",
+      "pdf-ocr": "PDF मजकूर एक्सट्रॅक्टर (OCR)",
       "pdf-to-word": "PDF ते Word",
       "pdf-to-excel": "PDF ते Excel",
+      "pdf-to-ppt": "PDF ते PowerPoint",
+      "word-to-pdf": "Word ते PDF",
+      "excel-to-pdf": "Excel ते PDF",
       "ai-summarizer": "PDF सारांश",
       "translate-pdf": "PDF भाषांतर करा",
       "compress-image-kb": "इमेज अचूक KB मध्ये कॉम्प्रेस करा",
@@ -284,7 +290,13 @@
       "edit-pdf": "PDF पर टेक्स्ट लिखें, व्हाइटआउट/इरेज़र लगाएं, हाईलाइट करें, शेप बनाएं और डाउनलोड करें।",
       "sign-pdf": "अपना सिग्नेचर ड्रॉ, टाइप या अपलोड करके PDF के किसी भी पेज पर लगाएं।",
       "passport-photo-maker": "इंडिया (35×45mm), US (2×2in), UK व वीज़ा पासपोर्ट फोटो 4×6 या A4 प्रिंट शीट पर बनाएं।",
-      "exam-signature-resizer": "SSC, UPSC, IBPS, NEET, JEE व Railway फॉर्म के लिए सिग्नेचर का साइज और KB सेट करें।"
+      "exam-signature-resizer": "SSC, UPSC, IBPS, NEET, JEE व Railway फॉर्म के लिए सिग्नेचर का साइज और KB सेट करें।",
+      "pdf-to-word": "PDF को लाइव प्रीव्यू और लोकल OCR के साथ असली एडिटेबल Word (.docx) या .doc फ़ाइल में बदलें।",
+      "pdf-to-excel": "स्मार्ट कॉलम डिटेक्शन और एडिटेबल ग्रिड के साथ PDF टेबल को असली Excel (.xlsx), CSV या TSV में बदलें।",
+      "pdf-to-ppt": "PDF पेजों को 16:9 या 4:3 स्लाइड्स और स्पीकर नोट्स के साथ असली PowerPoint (.pptx) में बदलें।",
+      "pdf-ocr": "डिजिटल या स्कैन की गई PDF से लोकल OCR द्वारा टेक्स्ट निकालें, Find & Replace करें और .DOCX या .TXT में सेव करें।",
+      "word-to-pdf": "Word (.docx / .doc / .txt) डॉक्यूमेंट को लाइव प्रीव्यू, फ़ॉन्ट, मार्जिन व हिंदी सपोर्ट के साथ PDF में बदलें।",
+      "excel-to-pdf": "Excel (.xlsx), CSV और TSV शीट्स को शीट पिकर, लैंडस्केप मोड और लाइव टेबल प्रीव्यू के साथ PDF बनाएं।"
     },
     mr: {
       "merge-pdf": "अनेक PDF फाइल्स तुमच्या हव्या त्या क्रमाने जोडून एकच PDF तयार करा.",
@@ -293,7 +305,13 @@
       "edit-pdf": "PDF वर मजकूर जोडा, व्हाइटआउट/हायलाइट करा आणि एडिट केलेली PDF सेव्ह करा.",
       "sign-pdf": "तुमची स्वाक्षरी काढा, टाइप करा किंवा अपलोड करून PDF वर लावा.",
       "passport-photo-maker": "भारत (35×45mm), US (2×2in) व व्हिसा पासपोर्ट फोटो 4×6 किंवा A4 शीटवर तयार करा.",
-      "exam-signature-resizer": "SSC, UPSC, IBPS, NEET, JEE आणि रेल्वे फॉर्मसाठी स्वाक्षरीचा आकार आणि KB सेट करा."
+      "exam-signature-resizer": "SSC, UPSC, IBPS, NEET, JEE आणि रेल्वे फॉर्मसाठी स्वाक्षरीचा आकार आणि KB सेट करा.",
+      "pdf-to-word": "PDF फाइल थेट लाइव्ह प्रीव्ह्यू आणि लोकल OCR सह खऱ्या एडिटेबल Word (.docx) किंवा .doc मध्ये बदला.",
+      "pdf-to-excel": "स्मार्ट कॉलम डिटेक्शन आणि एडिटेबल ग्रिडसह PDF टेबल खऱ्या Excel (.xlsx), CSV किंवा TSV मध्ये बदला.",
+      "pdf-to-ppt": "PDF पाने 16:9 किंवा 4:3 स्लाइड्स आणि स्पीकर नोट्ससह खऱ्या PowerPoint (.pptx) मध्ये बदला.",
+      "pdf-ocr": "डिजिटल किंवा स्कॅन केलेल्या PDF मधून लोकल OCR द्वारे मजकूर काढा, Find & Replace करा आणि .DOCX/.TXT सेव्ह करा.",
+      "word-to-pdf": "Word (.docx / .doc / .txt) डॉक्युमेंट लाइव्ह प्रीव्ह्यू, फॉन्ट, मार्जिन व मराठी/हिंदी सपोर्टसह PDF मध्ये बदला.",
+      "excel-to-pdf": "Excel (.xlsx), CSV आणि TSV शीट्स शीट पिकर, लँडस्केप मोड आणि लाइव्ह टेबल प्रीव्ह्यूसह PDF बनवा."
     }
   };
   window.pdffoxToolDesc = function (tool, lang) {
