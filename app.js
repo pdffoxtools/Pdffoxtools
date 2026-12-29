@@ -989,7 +989,7 @@
                 </ul>
               </div>
               <div class="guide-note-box">
-                <a href="tools/${escapeHtml(tool.id)}.html" style="color:var(--primary);font-weight:700">Open full printable ${escapeHtml(tool.name)} guide &amp; SEO page &rarr;</a>
+                <a href="tools/${escapeHtml(tool.id)}.html" style="color:var(--primary);font-weight:700">Open full printable ${escapeHtml(tool.name)} user guide &amp; FAQ &rarr;</a>
               </div>
             ` : `
               <div class="faq-q">${escapeHtml(howQ)}</div>
