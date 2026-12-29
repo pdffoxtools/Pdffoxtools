@@ -4586,52 +4586,160 @@ input[type="range"] {
   min-width: 0;
 }
 
-/* === Clean Progressive Upload UI (iLovePDF / PDF24 Official Style) === */
-.dropzone-shell.dropzone-clean-idle {
-  max-width: 780px;
-  margin: 0 auto;
-  padding: 54px 28px 46px;
-  min-height: 245px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  border-width: 2px;
-  box-shadow: 0 10px 30px rgba(37, 99, 235, 0.06);
-  transition: max-width 0.25s ease, padding 0.25s ease, background-color 0.15s, border-color 0.15s, box-shadow 0.2s ease;
+/* === Clean Official PDF24-Style Workspace + Collapsible Accordion Lists === */
+.tool-hero-icon-round {
+  border-radius: 50% !important;
+  overflow: hidden;
+  border: 2px solid var(--primary) !important;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.14);
 }
 
-.dropzone-shell.dropzone-clean-idle:hover {
+.tool-workspace-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dropzone-shell.dropzone-only-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: stretch;
+  gap: 16px;
+  padding: 18px 22px 16px;
+  min-height: 230px;
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+  box-shadow: 0 10px 30px rgba(37, 99, 235, 0.06);
+  transition: min-height 0.25s ease, padding 0.25s ease, background-color 0.15s, border-color 0.15s, box-shadow 0.2s ease;
+}
+
+.dropzone-shell.dropzone-only-box:hover {
   border-color: var(--primary);
   box-shadow: 0 14px 36px rgba(37, 99, 235, 0.11);
 }
 
-.dropzone-shell.dropzone-clean-idle .protection-badge {
-  font-size: 0.86rem;
-  margin-bottom: 18px;
+.tool-workspace-wrap.is-revealed .dropzone-shell.dropzone-only-box {
+  min-height: auto;
+  padding: 14px 20px 14px;
+  gap: 10px;
 }
 
-.dropzone-shell.dropzone-clean-idle .btn-choose {
+.tool-workspace-wrap.is-revealed .dropzone-shell.dropzone-only-box .btn-choose {
+  min-width: 210px;
+  padding: 11px 28px;
+  font-size: 0.96rem;
+}
+
+.tool-workspace-wrap.is-revealed .drop-terms-line,
+.tool-workspace-wrap.is-revealed .drop-meta-row,
+.tool-workspace-wrap.is-revealed .dz-bottom-row {
+  display: none;
+}
+
+.dz-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dz-top-row .protection-badge {
+  margin-bottom: 0;
+  font-size: 0.82rem;
+}
+
+.dz-top-link {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--danger);
+  text-decoration: none;
+}
+
+.dz-top-link:hover {
+  text-decoration: underline;
+}
+
+.dz-center-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 0;
+}
+
+.tool-workspace-wrap.is-revealed .dz-center-body {
+  padding: 2px 0;
+}
+
+.dropzone-shell.dropzone-only-box .btn-choose {
   min-width: 268px;
   padding: 16px 42px;
-  font-size: 1.1rem;
+  font-size: 1.08rem;
 }
 
-.dropzone-shell.dropzone-clean-idle .drop-hint {
+.dropzone-shell.dropzone-only-box .drop-hint {
   margin-top: 8px;
   font-size: 0.88rem;
 }
 
-.dropzone-shell.dropzone-clean-idle .studio-card {
-  display: none !important;
+.drop-terms-line {
+  margin-top: 8px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
 }
 
-.dropzone-shell.dropzone-clean-idle .selected-files-list:empty {
+.drop-terms-line a {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.dz-no-upload-note {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  font-weight: 600;
+  padding: 6px 0;
+}
+
+.dz-bottom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.dz-rating-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.dz-privacy-mini {
+  color: var(--primary);
+  font-weight: 600;
+  font-size: 0.76rem;
+}
+
+.dropzone-shell.dropzone-only-box .selected-files-list {
+  width: 100%;
+  max-width: 720px;
+  margin-top: 8px;
+}
+
+.dropzone-shell.dropzone-only-box .selected-files-list:empty {
   display: none;
+  margin-top: 0;
 }
 
 .drop-meta-row {
-  margin-top: 14px;
+  margin-top: 12px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -4647,7 +4755,7 @@ input[type="range"] {
   font-size: 0.76rem;
   font-weight: 600;
   color: var(--text-muted);
-  background: var(--card-bg);
+  background: var(--surface);
   border: 1px solid var(--border);
 }
 
@@ -4670,11 +4778,19 @@ input[type="range"] {
   transform: translateY(-1px);
 }
 
-.dropzone-shell.studio-revealed .drop-meta-row {
-  display: none;
+/* Studio card sits cleanly BELOW the dashed box */
+.tool-workspace-wrap.is-idle .studio-clean-panel {
+  display: none !important;
 }
 
-.dropzone-shell.studio-revealed .studio-card {
+.studio-clean-panel {
+  margin-top: 0;
+  padding: 20px 22px;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
+}
+
+.tool-workspace-wrap.is-revealed .studio-clean-panel {
   animation: foxStudioFadeIn 0.28s ease;
 }
 
@@ -4683,14 +4799,102 @@ input[type="range"] {
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* Full-width centered PDF24-style Accordion List */
+.fox-accordion-list {
+  margin: 34px auto 12px;
+  width: 100%;
+  border-top: 1px solid var(--border);
+}
+
+.fox-acc-item {
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+}
+
+.fox-acc-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px 16px;
+  cursor: pointer;
+  font-size: 1.04rem;
+  font-weight: 600;
+  color: var(--text);
+  user-select: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.fox-acc-summary::-webkit-details-marker {
+  display: none;
+}
+
+.fox-acc-summary:hover {
+  background: var(--surface-alt);
+  color: var(--primary);
+}
+
+.fox-acc-chev {
+  display: inline-block;
+  font-size: 1.15rem;
+  line-height: 1;
+  transform: translateY(-2px);
+  transition: transform 0.2s ease;
+  color: var(--text-muted);
+}
+
+.fox-acc-item[open] .fox-acc-chev {
+  transform: rotate(180deg) translateY(2px);
+  color: var(--primary);
+}
+
+.fox-acc-more .fox-acc-summary {
+  color: var(--danger);
+}
+
+.fox-acc-more .fox-acc-summary:hover {
+  color: var(--danger);
+}
+
+.fox-acc-body {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 6px 20px 26px;
+  text-align: left;
+  animation: foxStudioFadeIn 0.2s ease;
+}
+
+.fox-acc-share-body {
+  text-align: center;
+}
+
+.fox-share-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
 @media (max-width: 640px) {
-  .dropzone-shell.dropzone-clean-idle {
-    padding: 38px 18px 34px;
-    min-height: 210px;
+  .dropzone-shell.dropzone-only-box {
+    padding: 16px 14px 14px;
+    min-height: 205px;
   }
-  .dropzone-shell.dropzone-clean-idle .btn-choose {
+  .dropzone-shell.dropzone-only-box .btn-choose {
     min-width: 220px;
     padding: 14px 28px;
     font-size: 1rem;
+  }
+  .studio-clean-panel {
+    padding: 14px 12px;
+  }
+  .fox-acc-summary {
+    padding: 15px 12px;
+    font-size: 0.98rem;
+  }
+  .fox-acc-body {
+    padding: 4px 10px 20px;
   }
 }

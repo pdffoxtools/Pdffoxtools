@@ -877,8 +877,8 @@
         <a href="#/" class="back-link">${escapeHtml(t("backToHome"))}</a>
 
         <section class="tool-hero">
-          <div class="tool-hero-icon">
-            <img class="${toolAnimClass(tool.id)}" src="${escapeHtml(tool.icon)}" alt="${escapeHtml(dispName)}" width="70" height="70" decoding="async" />
+          <div class="tool-hero-icon tool-hero-icon-round">
+            <img class="${toolAnimClass(tool.id)}" src="${escapeHtml(tool.icon)}" alt="${escapeHtml(dispName)}" width="72" height="72" decoding="async" />
           </div>
           <h1>${escapeHtml(dispName)}</h1>
           <p class="tool-hero-desc">${escapeHtml(toolDisplayDesc(tool))}</p>
@@ -888,41 +888,52 @@
             <span>${escapeHtml(t("noLimits"))}</span>
             <span>${escapeHtml(t("secure"))}</span>
           </div>
-          <div class="privacy-highlight-bar privacy-highlight-compact" role="note">
-            <span class="phb-icon" aria-hidden="true">🛡️</span>
-            <span><strong>100% Local Privacy Guarantee:</strong> Your files are processed right inside your browser memory. Nothing is uploaded, logged, or saved on any server.</span>
-          </div>
         </section>
 
-        <section class="dropzone-shell ${isCleanUploadStart ? "dropzone-clean-idle" : "studio-revealed"}" id="dropzoneShell">
-          <div class="protection-badge">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-            </svg>
-            <span>${escapeHtml(t("fileProtection"))}</span>
-          </div>
-
-          ${!tool.noDropzonePrompt ? `
-            <div class="choose-files-wrap">
-              <button type="button" class="btn-choose" id="chooseFilesBtn">
+        <div class="tool-workspace-wrap ${isCleanUploadStart ? "is-idle" : "is-revealed"}" id="toolWorkspaceWrap">
+          <section class="dropzone-shell dropzone-only-box" id="dropzoneShell">
+            <div class="dz-top-row">
+              <div class="protection-badge">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
                 </svg>
-                <span>${escapeHtml(tool.multiple ? t("chooseFiles") : t("chooseFile"))}</span>
-              </button>
-              <input type="file" id="toolFileInput" class="file-input-hidden" ${tool.accept ? `accept="${escapeHtml(tool.accept)}"` : ""} ${tool.multiple ? "multiple" : ""} />
-            </div>
-            <div class="drop-hint">${escapeHtml(t("dropHint"))}</div>
-            ${isCleanUploadStart ? `
-              <div class="drop-meta-row">
-                ${acceptLabel ? `<span class="drop-format-chip">Supports: ${escapeHtml(acceptLabel)}${tool.multiple ? " • Multiple files" : ""}</span>` : ""}
-                ${directLabel ? `<button type="button" class="drop-direct-btn" id="openStudioDirectBtn">${escapeHtml(directLabel)}</button>` : ""}
+                <span>${escapeHtml(t("fileProtection"))}</span>
               </div>
-            ` : ""}
-            <div class="selected-files-list" id="selectedFilesList"></div>
-          ` : ""}
+              <a href="all-tools.html" class="dz-top-link">${escapeHtml(t("allTools"))} &rarr;</a>
+            </div>
 
-          <div class="studio-card" id="studioMount">
+            ${!tool.noDropzonePrompt ? `
+              <div class="dz-center-body">
+                <div class="choose-files-wrap">
+                  <button type="button" class="btn-choose" id="chooseFilesBtn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                    </svg>
+                    <span>${escapeHtml(tool.multiple ? t("chooseFiles") : t("chooseFile"))}</span>
+                  </button>
+                  <input type="file" id="toolFileInput" class="file-input-hidden" ${tool.accept ? `accept="${escapeHtml(tool.accept)}"` : ""} ${tool.multiple ? "multiple" : ""} />
+                </div>
+                <div class="drop-hint">${escapeHtml(t("dropHint"))}</div>
+                <div class="drop-terms-line">By using this tool, your files stay 100% on your device • <a href="terms.html">terms of use</a></div>
+                ${isCleanUploadStart ? `
+                  <div class="drop-meta-row">
+                    ${acceptLabel ? `<span class="drop-format-chip">Supports: ${escapeHtml(acceptLabel)}${tool.multiple ? " • Multiple files" : ""}</span>` : ""}
+                    ${directLabel ? `<button type="button" class="drop-direct-btn" id="openStudioDirectBtn">${escapeHtml(directLabel)}</button>` : ""}
+                  </div>
+                ` : ""}
+                <div class="selected-files-list" id="selectedFilesList"></div>
+              </div>
+            ` : `
+              <div class="dz-no-upload-note">Ready below — create directly inside your browser with zero uploads.</div>
+            `}
+
+            <div class="dz-bottom-row">
+              <span class="dz-rating-mini"><span class="rating-stars">★</span> 100% Local Processing • Zero Uploads</span>
+              <a href="privacy-policy.html" class="dz-privacy-mini">Privacy Guarantee</a>
+            </div>
+          </section>
+
+          <div class="studio-card studio-clean-panel" id="studioMount">
             <div class="studio-header">
               <div class="studio-header-left">
                 <div class="studio-fox">
@@ -938,131 +949,126 @@
             <div id="studioBody"></div>
           </div>
           <div id="resultPanelMount"></div>
-        </section>
-
-        <div class="rating-pill-wrap">
-          <div class="rating-pill">
-            <span class="rating-stars">★★★★★</span>
-            <span>${escapeHtml(t("localBadge"))}</span>
-          </div>
         </div>
 
-        <section class="info-tabs-card" aria-label="${escapeHtml(t("infoTitle"))}">
-          <div class="info-tab-bar" role="tablist">
-            <button type="button" class="info-tab-btn active" role="tab" aria-selected="true" data-info-tab="manual">
-              📘 ${escapeHtml(t("tabManual"))}
-            </button>
-            <button type="button" class="info-tab-btn" role="tab" aria-selected="false" data-info-tab="security">
-              🔒 ${escapeHtml(t("tabSecurity"))}
-            </button>
-          </div>
-          <div class="info-tab-pane" data-info-pane="manual">
-            ${(() => {
-              const g = (window.PDFFOX_GUIDES && typeof window.PDFFOX_GUIDES.getGuide === "function")
-                ? window.PDFFOX_GUIDES.getGuide(tool)
-                : null;
-              if (!g) {
-                return `
-                  <div class="faq-q">${escapeHtml(howQ)}</div>
-                  <div class="faq-a">${escapeHtml(toolDisplayDesc(tool))}</div>
-                  <ol class="manual-steps">
-                    <li>${escapeHtml(t("manualStep1"))}</li>
-                    <li>${escapeHtml(t("manualStep2"))}</li>
-                    <li>${escapeHtml(t("manualStep3"))}</li>
-                  </ol>
-                  <p class="faq-a">${escapeHtml(t("manualTip"))}</p>`;
-              }
-              return `
-                <div class="guide-section">
-                  <h2 class="guide-h2">About ${escapeHtml(tool.name)} &amp; Complete User Guide</h2>
-                  <p class="guide-p">${escapeHtml(g.intro)}</p>
-                  <p class="guide-p">${escapeHtml(tool.name)} runs directly inside your modern web browser using client-side libraries with <strong>zero server uploads, zero login, and zero watermarks</strong>. Whether you are a student preparing exam documents, a business owner issuing bills, or an office professional organizing PDF packets, your files stay strictly on your own device from start to finish.</p>
-                </div>
-
-                <div class="guide-section">
-                  <h3 class="guide-h3">Step-by-Step Manual: How to Use ${escapeHtml(tool.name)}</h3>
-                  <ol class="guide-steps-list">
-                    ${g.steps.map((st, idx) => `<li><span class="guide-step-num">${idx + 1}</span><span>${escapeHtml(st)}</span></li>`).join("")}
-                  </ol>
-                </div>
-
-                <div class="guide-two-col">
-                  <div class="guide-card">
-                    <h3 class="guide-h3">Key Features</h3>
-                    <ul class="guide-ul">
-                      ${g.features.map((f) => `<li>${escapeHtml(f)}</li>`).join("")}
-                    </ul>
-                  </div>
-                  <div class="guide-card">
-                    <h3 class="guide-h3">Popular Use Cases</h3>
-                    <ul class="guide-ul">
-                      ${g.useCases.map((u) => `<li>${escapeHtml(u)}</li>`).join("")}
-                    </ul>
-                  </div>
-                </div>
-
-                <div class="guide-section">
-                  <h3 class="guide-h3">Best Practices &amp; Practical Tips</h3>
+        <section class="fox-accordion-list" aria-label="${escapeHtml(t("infoTitle"))}">
+          ${(() => {
+            const g = (window.PDFFOX_GUIDES && typeof window.PDFFOX_GUIDES.getGuide === "function")
+              ? window.PDFFOX_GUIDES.getGuide(tool)
+              : null;
+            const infoBody = g ? `
+              <div class="guide-section">
+                <h2 class="guide-h2">About ${escapeHtml(tool.name)} &amp; Complete User Guide</h2>
+                <p class="guide-p">${escapeHtml(g.intro)}</p>
+                <p class="guide-p">${escapeHtml(tool.name)} runs directly inside your modern web browser using client-side libraries with <strong>zero server uploads, zero login, and zero watermarks</strong>. Whether you are a student preparing exam documents, a business owner issuing bills, or an office professional organizing PDF packets, your files stay strictly on your own device from start to finish.</p>
+              </div>
+              <div class="guide-section">
+                <h3 class="guide-h3">Step-by-Step Manual: How to Use ${escapeHtml(tool.name)}</h3>
+                <ol class="guide-steps-list">
+                  ${g.steps.map((st, idx) => `<li><span class="guide-step-num">${idx + 1}</span><span>${escapeHtml(st)}</span></li>`).join("")}
+                </ol>
+              </div>
+              <div class="guide-two-col">
+                <div class="guide-card">
+                  <h3 class="guide-h3">Key Features</h3>
                   <ul class="guide-ul">
-                    ${g.tips.map((tp) => `<li>${escapeHtml(tp)}</li>`).join("")}
+                    ${g.features.map((f) => `<li>${escapeHtml(f)}</li>`).join("")}
                   </ul>
                 </div>
-
-                <div class="guide-section">
-                  <h3 class="guide-h3">Common Issues &amp; Troubleshooting</h3>
-                  <div class="guide-faq-list">
-                    ${g.troubleshoot.map((tr) => `
-                      <details class="guide-faq-item" open>
-                        <summary>${escapeHtml(tr.q)}</summary>
-                        <p>${escapeHtml(tr.a)}</p>
-                      </details>`).join("")}
+                <div class="guide-card">
+                  <h3 class="guide-h3">Popular Use Cases</h3>
+                  <ul class="guide-ul">
+                    ${g.useCases.map((u) => `<li>${escapeHtml(u)}</li>`).join("")}
+                  </ul>
+                </div>
+              </div>
+              <div class="guide-section">
+                <h3 class="guide-h3">Best Practices &amp; Practical Tips</h3>
+                <ul class="guide-ul">
+                  ${g.tips.map((tp) => `<li>${escapeHtml(tp)}</li>`).join("")}
+                </ul>
+              </div>
+              <div class="guide-note-box">
+                <a href="tools/${escapeHtml(tool.id)}.html" style="color:var(--primary);font-weight:700">Open full printable ${escapeHtml(tool.name)} guide &amp; SEO page &rarr;</a>
+              </div>
+            ` : `
+              <div class="faq-q">${escapeHtml(howQ)}</div>
+              <div class="faq-a">${escapeHtml(toolDisplayDesc(tool))}</div>
+              <ol class="manual-steps">
+                <li>${escapeHtml(t("manualStep1"))}</li>
+                <li>${escapeHtml(t("manualStep2"))}</li>
+                <li>${escapeHtml(t("manualStep3"))}</li>
+              </ol>
+              <p class="faq-a">${escapeHtml(t("manualTip"))}</p>
+            `;
+            const qaBody = g ? `
+              <div class="guide-section">
+                <h3 class="guide-h3">Frequently Asked Questions (FAQ)</h3>
+                <div class="guide-faq-list">
+                  ${g.faqs.map((fq) => `
+                    <details class="guide-faq-item">
+                      <summary>${escapeHtml(fq.q)}</summary>
+                      <p>${escapeHtml(fq.a)}</p>
+                    </details>`).join("")}
+                </div>
+              </div>
+              <div class="guide-section">
+                <h3 class="guide-h3">Common Issues &amp; Troubleshooting</h3>
+                <div class="guide-faq-list">
+                  ${g.troubleshoot.map((tr) => `
+                    <details class="guide-faq-item">
+                      <summary>${escapeHtml(tr.q)}</summary>
+                      <p>${escapeHtml(tr.a)}</p>
+                    </details>`).join("")}
+                </div>
+              </div>
+            ` : `<div class="faq-q">${escapeHtml(howQ)}</div><div class="faq-a">${escapeHtml(toolDisplayDesc(tool))}</div>`;
+            const shareUrl = encodeURIComponent(`https://pdffoxtools.com/tools/${tool.id}.html`);
+            const shareText = encodeURIComponent(`Check out free private ${tool.name} on PDFFoxTools — zero uploads!`);
+            return `
+              <details class="fox-acc-item">
+                <summary class="fox-acc-summary"><span>Information</span><span class="fox-acc-chev" aria-hidden="true">⌄</span></summary>
+                <div class="fox-acc-body">${infoBody}</div>
+              </details>
+              <details class="fox-acc-item">
+                <summary class="fox-acc-summary"><span>Questions and Answers</span><span class="fox-acc-chev" aria-hidden="true">⌄</span></summary>
+                <div class="fox-acc-body">${qaBody}</div>
+              </details>
+              <details class="fox-acc-item">
+                <summary class="fox-acc-summary"><span>Security &amp; Privacy</span><span class="fox-acc-chev" aria-hidden="true">⌄</span></summary>
+                <div class="fox-acc-body">
+                  <div class="faq-q">${escapeHtml(t("faqSafeQ"))}</div>
+                  <div class="faq-a">${escapeHtml(t("faqSafeA"))}</div>
+                  <div class="privacy-grid">
+                    <div class="privacy-box"><h3>${escapeHtml(t("secCard1Title"))}</h3><p>${escapeHtml(t("secCard1Body"))}</p></div>
+                    <div class="privacy-box"><h3>${escapeHtml(t("secCard2Title"))}</h3><p>${escapeHtml(t("secCard2Body"))}</p></div>
+                    <div class="privacy-box"><h3>${escapeHtml(t("secCard3Title"))}</h3><p>${escapeHtml(t("secCard3Body"))}</p></div>
                   </div>
                 </div>
-
-                <div class="guide-section">
-                  <h3 class="guide-h3">Frequently Asked Questions (FAQ)</h3>
-                  <div class="guide-faq-list">
-                    ${g.faqs.map((fq) => `
-                      <details class="guide-faq-item" open>
-                        <summary>${escapeHtml(fq.q)}</summary>
-                        <p>${escapeHtml(fq.a)}</p>
-                      </details>`).join("")}
+              </details>
+              <details class="fox-acc-item">
+                <summary class="fox-acc-summary"><span>Share PDFFoxTools with friends</span><span class="fox-acc-chev" aria-hidden="true">⌄</span></summary>
+                <div class="fox-acc-body fox-acc-share-body">
+                  <p class="guide-p" style="text-align:center">Like this free private tool? Share it with friends, classmates, or colleagues!</p>
+                  <div class="fox-share-row">
+                    <button type="button" class="quick-link-chip" id="copyToolShareLink">🔗 Copy Tool Link</button>
+                    <a class="quick-link-chip" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${shareText}%20${shareUrl}">💬 WhatsApp</a>
+                    <a class="quick-link-chip" target="_blank" rel="noopener noreferrer" href="https://t.me/share/url?url=${shareUrl}&text=${shareText}">✈️ Telegram</a>
+                    <a class="quick-link-chip" target="_blank" rel="noopener noreferrer" href="https://twitter.com/intent/tweet?text=${shareText}&url=${shareUrl}">𝕏 Share</a>
                   </div>
                 </div>
-
-                <div class="guide-note-box">
-                  <strong>100% Local Privacy &amp; Honest Transparency:</strong> ${escapeHtml(t("faqSafeA"))} No account is required, and closing or refreshing your browser tab clears your document from working memory automatically.
-                  <div style="margin-top:8px"><a href="tools/${escapeHtml(tool.id)}.html" style="color:var(--primary);font-weight:700">Open full printable ${escapeHtml(tool.name)} guide &amp; FAQ page &rarr;</a></div>
+              </details>
+              <details class="fox-acc-item fox-acc-more">
+                <summary class="fox-acc-summary"><span>More great tools</span><span class="fox-acc-chev" aria-hidden="true">⌄</span></summary>
+                <div class="fox-acc-body">
+                  <div class="quick-links-grid" style="justify-content:center">
+                    ${related.map((rt) => `<a class="quick-link-chip" href="#/${escapeHtml(rt.id)}">${escapeHtml(toolDisplayName(rt))}</a>`).join("")}
+                    <a class="quick-link-chip" href="#/all-tools">${escapeHtml(t("allTools"))} &rarr;</a>
+                  </div>
                 </div>
-              `;
-            })()}
-          </div>
-          <div class="info-tab-pane" data-info-pane="security" hidden>
-            <div class="faq-q">${escapeHtml(t("faqSafeQ"))}</div>
-            <div class="faq-a">${escapeHtml(t("faqSafeA"))}</div>
-            <div class="privacy-grid">
-              <div class="privacy-box">
-                <h3>${escapeHtml(t("secCard1Title"))}</h3>
-                <p>${escapeHtml(t("secCard1Body"))}</p>
-              </div>
-              <div class="privacy-box">
-                <h3>${escapeHtml(t("secCard2Title"))}</h3>
-                <p>${escapeHtml(t("secCard2Body"))}</p>
-              </div>
-              <div class="privacy-box">
-                <h3>${escapeHtml(t("secCard3Title"))}</h3>
-                <p>${escapeHtml(t("secCard3Body"))}</p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="related-tools-card" aria-label="Related tools">
-          <h2>Related Free Tools</h2>
-          <div class="quick-links-grid">
-            ${related.map((rt) => `<a class="quick-link-chip" href="tools/${escapeHtml(rt.id)}.html">${escapeHtml(toolDisplayName(rt))}</a>`).join("")}
-            <a class="quick-link-chip" href="all-tools.html">${escapeHtml(t("allTools"))} &rarr;</a>
-          </div>
+              </details>
+            `;
+          })()}
         </section>
 
         <div class="ad-slot-box" data-ad-slot="toolBelowInfo" aria-label="Advertisement" hidden></div>
@@ -1086,7 +1092,17 @@
       });
     });
 
+    const copyShareBtn = document.getElementById("copyToolShareLink");
+    if (copyShareBtn) {
+      copyShareBtn.addEventListener("click", () => {
+        const u = `https://pdffoxtools.com/tools/${tool.id}.html`;
+        navigator.clipboard?.writeText(u);
+        if (window.showToast) window.showToast("Tool link copied!");
+      });
+    }
+
     // Initialize interactive tool studio
+    const wsWrap = document.getElementById("toolWorkspaceWrap");
     const dzShell = document.getElementById("dropzoneShell");
     const fInput = document.getElementById("toolFileInput");
     const fList = document.getElementById("selectedFilesList");
@@ -1103,15 +1119,16 @@
       });
     }
 
-    // Progressive clean UI: keep upload box minimal until a file is chosen/dropped (or user opens editor directly)
-    if (isCleanUploadStart && dzShell) {
+    // Progressive clean UI: keep ONLY the clean Choose file box until a file is chosen/dropped (or user opens editor directly)
+    // Studio renders cleanly BELOW the dashed box (never cluttered inside it)
+    if (isCleanUploadStart && wsWrap && dzShell) {
       let openedManually = false;
       const syncReveal = () => {
         const hasChips = !!(fList && fList.querySelector(".file-chip"));
         const hasResult = !!(resMount && resMount.children.length > 0);
         const shouldShow = openedManually || hasChips || hasResult;
-        dzShell.classList.toggle("dropzone-clean-idle", !shouldShow);
-        dzShell.classList.toggle("studio-revealed", shouldShow);
+        wsWrap.classList.toggle("is-idle", !shouldShow);
+        wsWrap.classList.toggle("is-revealed", shouldShow);
       };
       if (fList) {
         new MutationObserver(syncReveal).observe(fList, { childList: true, subtree: true });
@@ -1119,8 +1136,8 @@
       if (fInput) {
         fInput.addEventListener("change", () => {
           if (fInput.files && fInput.files.length > 0) {
-            dzShell.classList.remove("dropzone-clean-idle");
-            dzShell.classList.add("studio-revealed");
+            wsWrap.classList.remove("is-idle");
+            wsWrap.classList.add("is-revealed");
           }
           setTimeout(syncReveal, 50);
         });
