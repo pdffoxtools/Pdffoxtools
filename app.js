@@ -891,21 +891,21 @@
         </section>
 
         <div class="tool-workspace-wrap ${isCleanUploadStart ? "is-idle" : "is-revealed"}" id="toolWorkspaceWrap">
-          <section class="dropzone-shell dropzone-only-box" id="dropzoneShell">
+          <section class="dropzone-shell dropzone-only-box fox-dropzone-theme" id="dropzoneShell">
             <div class="dz-top-row">
-              <div class="protection-badge">
+              <div class="protection-badge fox-privacy-pill">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
                 </svg>
-                <span>${escapeHtml(t("fileProtection"))}</span>
+                <span>On-Device Privacy Active</span>
               </div>
-              <a href="all-tools.html" class="dz-top-link">${escapeHtml(t("allTools"))} &rarr;</a>
+              <a href="#/all-tools" class="dz-top-link">All PDFFoxTools &rarr;</a>
             </div>
 
             ${!tool.noDropzonePrompt ? `
               <div class="dz-center-body">
                 <div class="choose-files-wrap">
-                  <button type="button" class="btn-choose" id="chooseFilesBtn">
+                  <button type="button" class="btn-choose fox-btn-choose" id="chooseFilesBtn">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
                     </svg>
@@ -913,8 +913,8 @@
                   </button>
                   <input type="file" id="toolFileInput" class="file-input-hidden" ${tool.accept ? `accept="${escapeHtml(tool.accept)}"` : ""} ${tool.multiple ? "multiple" : ""} />
                 </div>
-                <div class="drop-hint">${escapeHtml(t("dropHint"))}</div>
-                <div class="drop-terms-line">By using this tool, your files stay 100% on your device • <a href="terms.html">terms of use</a></div>
+                <div class="drop-hint">or drag &amp; drop ${tool.multiple ? "your files" : "a file"} here</div>
+                <div class="drop-terms-line">Processed 100% locally in your browser • <a href="terms.html">Terms</a> • <a href="guides/index.html">Guides</a></div>
                 ${isCleanUploadStart ? `
                   <div class="drop-meta-row">
                     ${acceptLabel ? `<span class="drop-format-chip">Supports: ${escapeHtml(acceptLabel)}${tool.multiple ? " • Multiple files" : ""}</span>` : ""}
@@ -928,8 +928,8 @@
             `}
 
             <div class="dz-bottom-row">
-              <span class="dz-rating-mini"><span class="rating-stars">★</span> 100% Local Processing • Zero Uploads</span>
-              <a href="privacy-policy.html" class="dz-privacy-mini">Privacy Guarantee</a>
+              <span class="dz-rating-mini"><span class="rating-stars">🦊</span> Local Browser Engine • Zero Uploads</span>
+              <a href="privacy-policy.html" class="dz-privacy-mini">How Privacy Works &rarr;</a>
             </div>
           </section>
 
@@ -1027,15 +1027,24 @@
             const shareText = encodeURIComponent(`Check out free private ${tool.name} on PDFFoxTools — zero uploads!`);
             return `
               <details class="fox-acc-item">
-                <summary class="fox-acc-summary"><span>Information</span><span class="fox-acc-chev" aria-hidden="true">⌄</span></summary>
+                <summary class="fox-acc-summary">
+                  <span class="fox-acc-left"><span class="fox-acc-ico fox-ico-orange" aria-hidden="true">📖</span><span class="fox-acc-label">How It Works &amp; User Guide</span></span>
+                  <span class="fox-acc-chev" aria-hidden="true">⌄</span>
+                </summary>
                 <div class="fox-acc-body">${infoBody}</div>
               </details>
               <details class="fox-acc-item">
-                <summary class="fox-acc-summary"><span>Questions and Answers</span><span class="fox-acc-chev" aria-hidden="true">⌄</span></summary>
+                <summary class="fox-acc-summary">
+                  <span class="fox-acc-left"><span class="fox-acc-ico fox-ico-teal" aria-hidden="true">❓</span><span class="fox-acc-label">FAQs &amp; Troubleshooting</span></span>
+                  <span class="fox-acc-chev" aria-hidden="true">⌄</span>
+                </summary>
                 <div class="fox-acc-body">${qaBody}</div>
               </details>
               <details class="fox-acc-item">
-                <summary class="fox-acc-summary"><span>Security &amp; Privacy</span><span class="fox-acc-chev" aria-hidden="true">⌄</span></summary>
+                <summary class="fox-acc-summary">
+                  <span class="fox-acc-left"><span class="fox-acc-ico fox-ico-emerald" aria-hidden="true">🛡️</span><span class="fox-acc-label">Privacy &amp; Local Security</span></span>
+                  <span class="fox-acc-chev" aria-hidden="true">⌄</span>
+                </summary>
                 <div class="fox-acc-body">
                   <div class="faq-q">${escapeHtml(t("faqSafeQ"))}</div>
                   <div class="faq-a">${escapeHtml(t("faqSafeA"))}</div>
@@ -1047,22 +1056,29 @@
                 </div>
               </details>
               <details class="fox-acc-item">
-                <summary class="fox-acc-summary"><span>Share PDFFoxTools with friends</span><span class="fox-acc-chev" aria-hidden="true">⌄</span></summary>
+                <summary class="fox-acc-summary">
+                  <span class="fox-acc-left"><span class="fox-acc-ico fox-ico-indigo" aria-hidden="true">📤</span><span class="fox-acc-label">Share This Free Tool</span></span>
+                  <span class="fox-acc-chev" aria-hidden="true">⌄</span>
+                </summary>
                 <div class="fox-acc-body fox-acc-share-body">
-                  <p class="guide-p" style="text-align:center">Like this free private tool? Share it with friends, classmates, or colleagues!</p>
+                  <p class="guide-p" style="text-align:center">Helpful for someone else? Share this private browser tool directly.</p>
                   <div class="fox-share-row">
-                    <button type="button" class="quick-link-chip" id="copyToolShareLink">🔗 Copy Tool Link</button>
+                    <button type="button" class="quick-link-chip" id="copyToolShareLink">🔗 Copy Link</button>
                     <a class="quick-link-chip" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${shareText}%20${shareUrl}">💬 WhatsApp</a>
                     <a class="quick-link-chip" target="_blank" rel="noopener noreferrer" href="https://t.me/share/url?url=${shareUrl}&text=${shareText}">✈️ Telegram</a>
-                    <a class="quick-link-chip" target="_blank" rel="noopener noreferrer" href="https://twitter.com/intent/tweet?text=${shareText}&url=${shareUrl}">𝕏 Share</a>
+                    <a class="quick-link-chip" target="_blank" rel="noopener noreferrer" href="https://twitter.com/intent/tweet?text=${shareText}&url=${shareUrl}">𝕏 Post</a>
                   </div>
                 </div>
               </details>
               <details class="fox-acc-item fox-acc-more">
-                <summary class="fox-acc-summary"><span>More great tools</span><span class="fox-acc-chev" aria-hidden="true">⌄</span></summary>
+                <summary class="fox-acc-summary">
+                  <span class="fox-acc-left"><span class="fox-acc-ico fox-ico-fox" aria-hidden="true">✨</span><span class="fox-acc-label">Related Fox Tools</span></span>
+                  <span class="fox-acc-chev" aria-hidden="true">⌄</span>
+                </summary>
                 <div class="fox-acc-body">
-                  <div class="quick-links-grid" style="justify-content:center">
+                  <div class="quick-links-grid">
                     ${related.map((rt) => `<a class="quick-link-chip" href="#/${escapeHtml(rt.id)}">${escapeHtml(toolDisplayName(rt))}</a>`).join("")}
+                    <a class="quick-link-chip" href="guides/index.html">📘 Guides &amp; Tips</a>
                     <a class="quick-link-chip" href="#/all-tools">${escapeHtml(t("allTools"))} &rarr;</a>
                   </div>
                 </div>

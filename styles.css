@@ -4586,12 +4586,13 @@ input[type="range"] {
   min-width: 0;
 }
 
-/* === Clean Official PDF24-Style Workspace + Collapsible Accordion Lists === */
+/* === Clean Original PDFFoxTools Signature Theme (Fox Amber + Teal-Slate) === */
 .tool-hero-icon-round {
-  border-radius: 50% !important;
+  border-radius: 22px !important;
   overflow: hidden;
-  border: 2px solid var(--primary) !important;
-  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.14);
+  background: linear-gradient(135deg, #fff7ed 0%, #f0fdfa 100%) !important;
+  border: 2px solid #ea580c !important;
+  box-shadow: 0 8px 24px rgba(234, 88, 12, 0.16), 0 0 0 5px rgba(15, 118, 110, 0.08);
 }
 
 .tool-workspace-wrap {
@@ -4616,8 +4617,43 @@ input[type="range"] {
 }
 
 .dropzone-shell.dropzone-only-box:hover {
-  border-color: var(--primary);
-  box-shadow: 0 14px 36px rgba(37, 99, 235, 0.11);
+  border-color: #0f766e;
+  box-shadow: 0 14px 36px rgba(15, 118, 110, 0.12);
+}
+
+.dropzone-shell.fox-dropzone-theme {
+  background: linear-gradient(180deg, rgba(240, 253, 250, 0.92) 0%, rgba(255, 247, 237, 0.62) 100%);
+  border: 2px dashed #0d9488;
+  border-radius: 20px;
+}
+
+[data-theme="dark"] .dropzone-shell.fox-dropzone-theme {
+  background: linear-gradient(180deg, rgba(19, 78, 74, 0.24) 0%, rgba(30, 41, 59, 0.72) 100%);
+  border-color: #14b8a6;
+}
+
+.fox-privacy-pill {
+  background: rgba(15, 118, 110, 0.10);
+  color: #0f766e !important;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 118, 110, 0.22);
+}
+
+[data-theme="dark"] .fox-privacy-pill {
+  background: rgba(20, 184, 166, 0.16);
+  color: #5eead4 !important;
+  border-color: rgba(45, 212, 191, 0.3);
+}
+
+.fox-btn-choose {
+  background: linear-gradient(135deg, #ea580c 0%, #f59e0b 100%) !important;
+  box-shadow: 0 8px 22px rgba(234, 88, 12, 0.34) !important;
+}
+
+.fox-btn-choose:hover {
+  background: linear-gradient(135deg, #c2410c 0%, #ea580c 100%) !important;
+  transform: translateY(-1px);
 }
 
 .tool-workspace-wrap.is-revealed .dropzone-shell.dropzone-only-box {
@@ -4653,13 +4689,21 @@ input[type="range"] {
 
 .dz-top-link {
   font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--danger);
+  font-weight: 700;
+  color: #0f766e;
   text-decoration: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  transition: background-color 0.15s ease;
+}
+
+[data-theme="dark"] .dz-top-link {
+  color: #5eead4;
 }
 
 .dz-top-link:hover {
-  text-decoration: underline;
+  background: rgba(15, 118, 110, 0.10);
+  text-decoration: none;
 }
 
 .dz-center-body {
@@ -4692,8 +4736,12 @@ input[type="range"] {
 }
 
 .drop-terms-line a {
-  color: var(--danger);
+  color: #0f766e;
   font-weight: 600;
+}
+
+[data-theme="dark"] .drop-terms-line a {
+  color: #5eead4;
 }
 
 .dz-no-upload-note {
@@ -4799,28 +4847,41 @@ input[type="range"] {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* Full-width centered PDF24-style Accordion List */
+/* Original PDFFoxTools Rounded Accordion Cards (distinct left-icon card style) */
 .fox-accordion-list {
-  margin: 34px auto 12px;
+  margin: 28px auto 12px;
   width: 100%;
-  border-top: 1px solid var(--border);
+  max-width: 960px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .fox-acc-item {
-  border-bottom: 1px solid var(--border);
-  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.fox-acc-item:hover,
+.fox-acc-item[open] {
+  border-color: rgba(15, 118, 110, 0.42);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.07);
 }
 
 .fox-acc-summary {
   list-style: none;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 18px 16px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
   cursor: pointer;
-  font-size: 1.04rem;
-  font-weight: 600;
+  font-size: 0.98rem;
+  font-weight: 700;
   color: var(--text);
   user-select: none;
   transition: background-color 0.15s ease, color 0.15s ease;
@@ -4832,37 +4893,163 @@ input[type="range"] {
 
 .fox-acc-summary:hover {
   background: var(--surface-alt);
-  color: var(--primary);
 }
 
+.fox-acc-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+
+.fox-acc-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.fox-ico-orange { background: rgba(234, 88, 12, 0.12); }
+.fox-ico-teal { background: rgba(15, 118, 110, 0.12); }
+.fox-ico-emerald { background: rgba(5, 150, 105, 0.12); }
+.fox-ico-indigo { background: rgba(79, 70, 229, 0.12); }
+.fox-ico-fox { background: rgba(245, 158, 11, 0.16); }
+
 .fox-acc-chev {
-  display: inline-block;
-  font-size: 1.15rem;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
   line-height: 1;
-  transform: translateY(-2px);
-  transition: transform 0.2s ease;
+  transition: transform 0.2s ease, background-color 0.2s ease, color 0.2s ease;
   color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 .fox-acc-item[open] .fox-acc-chev {
-  transform: rotate(180deg) translateY(2px);
-  color: var(--primary);
+  transform: rotate(180deg);
+  background: rgba(15, 118, 110, 0.14);
+  color: #0f766e;
 }
 
-.fox-acc-more .fox-acc-summary {
-  color: var(--danger);
+.fox-acc-more {
+  border-color: rgba(234, 88, 12, 0.3);
+  background: linear-gradient(135deg, rgba(255, 247, 237, 0.55) 0%, var(--surface) 60%);
 }
 
-.fox-acc-more .fox-acc-summary:hover {
-  color: var(--danger);
+[data-theme="dark"] .fox-acc-more {
+  background: linear-gradient(135deg, rgba(194, 65, 12, 0.16) 0%, var(--surface) 65%);
+}
+
+.fox-acc-more .fox-acc-label {
+  color: #c2410c;
+}
+
+[data-theme="dark"] .fox-acc-more .fox-acc-label {
+  color: #fdba74;
 }
 
 .fox-acc-body {
-  max-width: 920px;
-  margin: 0 auto;
-  padding: 6px 20px 26px;
+  padding: 6px 20px 22px;
+  border-top: 1px solid var(--border);
   text-align: left;
   animation: foxStudioFadeIn 0.2s ease;
+}
+
+/* Guides Hub Cards */
+.guides-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.guide-hub-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  text-decoration: none;
+  color: inherit;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.04);
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.guide-hub-card:hover {
+  transform: translateY(-2px);
+  border-color: #0d9488;
+  box-shadow: 0 10px 24px rgba(15, 118, 110, 0.11);
+}
+
+.guide-hub-tag {
+  align-self: flex-start;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #0f766e;
+  background: rgba(15, 118, 110, 0.10);
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+[data-theme="dark"] .guide-hub-tag {
+  color: #5eead4;
+  background: rgba(20, 184, 166, 0.18);
+}
+
+.guide-hub-card h2 {
+  font-size: 1.04rem;
+  line-height: 1.38;
+  margin: 0;
+  color: var(--text);
+}
+
+.guide-hub-card p {
+  font-size: 0.87rem;
+  color: var(--text-muted);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.guide-hub-cta {
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #ea580c;
+}
+
+.guide-table-wrap {
+  overflow-x: auto;
+  margin: 14px 0;
+}
+
+.guide-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.guide-data-table th,
+.guide-data-table td {
+  border: 1px solid var(--border);
+  padding: 9px 12px;
+  text-align: left;
+}
+
+.guide-data-table th {
+  background: rgba(15, 118, 110, 0.09);
+  font-weight: 700;
 }
 
 .fox-acc-share-body {
