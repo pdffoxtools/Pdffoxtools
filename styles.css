@@ -4585,3 +4585,112 @@ input[type="range"] {
   flex: 1 1 130px;
   min-width: 0;
 }
+
+/* === Clean Progressive Upload UI (iLovePDF / PDF24 Official Style) === */
+.dropzone-shell.dropzone-clean-idle {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 54px 28px 46px;
+  min-height: 245px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-width: 2px;
+  box-shadow: 0 10px 30px rgba(37, 99, 235, 0.06);
+  transition: max-width 0.25s ease, padding 0.25s ease, background-color 0.15s, border-color 0.15s, box-shadow 0.2s ease;
+}
+
+.dropzone-shell.dropzone-clean-idle:hover {
+  border-color: var(--primary);
+  box-shadow: 0 14px 36px rgba(37, 99, 235, 0.11);
+}
+
+.dropzone-shell.dropzone-clean-idle .protection-badge {
+  font-size: 0.86rem;
+  margin-bottom: 18px;
+}
+
+.dropzone-shell.dropzone-clean-idle .btn-choose {
+  min-width: 268px;
+  padding: 16px 42px;
+  font-size: 1.1rem;
+}
+
+.dropzone-shell.dropzone-clean-idle .drop-hint {
+  margin-top: 8px;
+  font-size: 0.88rem;
+}
+
+.dropzone-shell.dropzone-clean-idle .studio-card {
+  display: none !important;
+}
+
+.dropzone-shell.dropzone-clean-idle .selected-files-list:empty {
+  display: none;
+}
+
+.drop-meta-row {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.drop-format-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+}
+
+.drop-direct-btn {
+  appearance: none;
+  border: 1px solid var(--primary);
+  background: transparent;
+  color: var(--primary);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, transform 0.12s;
+}
+
+.drop-direct-btn:hover {
+  background: var(--primary);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.dropzone-shell.studio-revealed .drop-meta-row {
+  display: none;
+}
+
+.dropzone-shell.studio-revealed .studio-card {
+  animation: foxStudioFadeIn 0.28s ease;
+}
+
+@keyframes foxStudioFadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 640px) {
+  .dropzone-shell.dropzone-clean-idle {
+    padding: 38px 18px 34px;
+    min-height: 210px;
+  }
+  .dropzone-shell.dropzone-clean-idle .btn-choose {
+    min-width: 220px;
+    padding: 14px 28px;
+    font-size: 1rem;
+  }
+}

@@ -836,6 +836,37 @@
     const wideTools = ["edit-pdf", "crop-pdf", "resize-pdf-pages", "edit-pdf-metadata", "insert-blank-page", "pdf-forms", "flatten-pdf", "split-pdf", "split-every-page", "duplicate-pdf-pages", "reverse-pdf-order", "create-booklet", "alternate-mix-pdfs", "grayscale-pdf", "invert-pdf-colors", "repair-pdf", "translate-pdf", "pdf-to-word", "pdf-to-excel", "pdf-to-ppt", "pdf-ocr", "word-to-pdf", "excel-to-pdf", "exam-signature-resizer", "create-invoice", "create-e-invoice", "compare-pdfs", "rearrange-pdf-pages", "organize-pdf", "remove-pdf-pages", "extract-pdf-pages", "passport-photo-maker", "photo-collage"];
     const wideClass = wideTools.includes(tool.id) ? "tool-page-wide" : "";
 
+    const alwaysOpenTools = new Set(["alternate-mix-pdfs"]);
+    const directOpenLabels = {
+      "exam-signature-resizer": "✍️ Or draw signature directly →",
+      "txt-to-pdf": "📝 Or type / paste text directly →",
+      "markdown-to-pdf": "📝 Or write Markdown directly →",
+      "html-to-pdf": "📝 Or paste HTML code directly →",
+      "csv-to-pdf": "📊 Or paste CSV rows directly →",
+      "json-to-pdf": "📝 Or paste JSON directly →",
+      "xml-to-pdf": "📝 Or paste XML directly →",
+      "validate-e-invoice": "📝 Or paste e-invoice XML directly →",
+      "rtf-to-pdf": "📝 Or paste text directly →",
+      "eml-to-pdf": "📝 Or paste email text directly →",
+      "qr-code-pdf": "🔳 Or generate QR directly →",
+      "translate-pdf": "🌐 Or paste text to translate →"
+    };
+    const isCleanUploadStart = !tool.noDropzonePrompt && !alwaysOpenTools.has(tool.id);
+    const acceptLabel = (() => {
+      if (!tool.accept) return "";
+      const exts = Array.from(new Set(
+        String(tool.accept)
+          .split(",")
+          .map((s) => s.trim())
+          .filter((s) => s.startsWith("."))
+          .map((s) => s.toUpperCase())
+      ));
+      if (exts.length) return exts.join(", ");
+      if (String(tool.accept).includes("image/")) return "JPG, PNG, WebP";
+      return "";
+    })();
+    const directLabel = directOpenLabels[tool.id] || "";
+
     const howQ = (state.lang === "hi" || state.lang === "mr")
       ? `${dispName} ${t("faqHowSuffix")}`
       : `${t("faqHowPrefix")} ${dispName} ${t("faqHowSuffix")}`;
@@ -863,7 +894,7 @@
           </div>
         </section>
 
-        <section class="dropzone-shell" id="dropzoneShell">
+        <section class="dropzone-shell ${isCleanUploadStart ? "dropzone-clean-idle" : "studio-revealed"}" id="dropzoneShell">
           <div class="protection-badge">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
@@ -882,6 +913,12 @@
               <input type="file" id="toolFileInput" class="file-input-hidden" ${tool.accept ? `accept="${escapeHtml(tool.accept)}"` : ""} ${tool.multiple ? "multiple" : ""} />
             </div>
             <div class="drop-hint">${escapeHtml(t("dropHint"))}</div>
+            ${isCleanUploadStart ? `
+              <div class="drop-meta-row">
+                ${acceptLabel ? `<span class="drop-format-chip">Supports: ${escapeHtml(acceptLabel)}${tool.multiple ? " • Multiple files" : ""}</span>` : ""}
+                ${directLabel ? `<button type="button" class="drop-direct-btn" id="openStudioDirectBtn">${escapeHtml(directLabel)}</button>` : ""}
+              </div>
+            ` : ""}
             <div class="selected-files-list" id="selectedFilesList"></div>
           ` : ""}
 
@@ -1050,14 +1087,54 @@
     });
 
     // Initialize interactive tool studio
+    const dzShell = document.getElementById("dropzoneShell");
+    const fInput = document.getElementById("toolFileInput");
+    const fList = document.getElementById("selectedFilesList");
+    const resMount = document.getElementById("resultPanelMount");
+    const directBtn = document.getElementById("openStudioDirectBtn");
+
     if (window.PDFFOX_STUDIOS && typeof window.PDFFOX_STUDIOS.mount === "function") {
       window.PDFFOX_STUDIOS.mount(tool, {
-        dropzone: document.getElementById("dropzoneShell"),
+        dropzone: dzShell,
         chooseBtn: document.getElementById("chooseFilesBtn"),
-        fileInput: document.getElementById("toolFileInput"),
-        fileList: document.getElementById("selectedFilesList"),
+        fileInput: fInput,
+        fileList: fList,
         body: document.getElementById("studioBody")
       });
+    }
+
+    // Progressive clean UI: keep upload box minimal until a file is chosen/dropped (or user opens editor directly)
+    if (isCleanUploadStart && dzShell) {
+      let openedManually = false;
+      const syncReveal = () => {
+        const hasChips = !!(fList && fList.querySelector(".file-chip"));
+        const hasResult = !!(resMount && resMount.children.length > 0);
+        const shouldShow = openedManually || hasChips || hasResult;
+        dzShell.classList.toggle("dropzone-clean-idle", !shouldShow);
+        dzShell.classList.toggle("studio-revealed", shouldShow);
+      };
+      if (fList) {
+        new MutationObserver(syncReveal).observe(fList, { childList: true, subtree: true });
+      }
+      if (fInput) {
+        fInput.addEventListener("change", () => {
+          if (fInput.files && fInput.files.length > 0) {
+            dzShell.classList.remove("dropzone-clean-idle");
+            dzShell.classList.add("studio-revealed");
+          }
+          setTimeout(syncReveal, 50);
+        });
+      }
+      dzShell.addEventListener("drop", () => {
+        setTimeout(syncReveal, 60);
+      });
+      if (directBtn) {
+        directBtn.addEventListener("click", () => {
+          openedManually = true;
+          syncReveal();
+        });
+      }
+      syncReveal();
     }
   }
 
