@@ -892,16 +892,6 @@
 
         <div class="tool-workspace-wrap ${isCleanUploadStart ? "is-idle" : "is-revealed"}" id="toolWorkspaceWrap">
           <section class="dropzone-shell dropzone-only-box fox-dropzone-theme" id="dropzoneShell">
-            <div class="dz-top-row">
-              <div class="protection-badge fox-privacy-pill">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                </svg>
-                <span>On-Device Privacy Active</span>
-              </div>
-              <a href="#/all-tools" class="dz-top-link">All PDFFoxTools &rarr;</a>
-            </div>
-
             ${!tool.noDropzonePrompt ? `
               <div class="dz-center-body">
                 <div class="choose-files-wrap">
@@ -914,24 +904,21 @@
                   <input type="file" id="toolFileInput" class="file-input-hidden" ${tool.accept ? `accept="${escapeHtml(tool.accept)}"` : ""} ${tool.multiple ? "multiple" : ""} />
                 </div>
                 <div class="drop-hint">or drag &amp; drop ${tool.multiple ? "your files" : "a file"} here</div>
-                <div class="drop-terms-line">Processed 100% locally in your browser • <a href="terms.html">Terms</a> • <a href="guides/index.html">Guides</a></div>
-                ${isCleanUploadStart ? `
-                  <div class="drop-meta-row">
-                    ${acceptLabel ? `<span class="drop-format-chip">Supports: ${escapeHtml(acceptLabel)}${tool.multiple ? " • Multiple files" : ""}</span>` : ""}
-                    ${directLabel ? `<button type="button" class="drop-direct-btn" id="openStudioDirectBtn">${escapeHtml(directLabel)}</button>` : ""}
-                  </div>
-                ` : ""}
                 <div class="selected-files-list" id="selectedFilesList"></div>
               </div>
             ` : `
               <div class="dz-no-upload-note">Ready below — create directly inside your browser with zero uploads.</div>
             `}
-
-            <div class="dz-bottom-row">
-              <span class="dz-rating-mini"><span class="rating-stars">🦊</span> Local Browser Engine • Zero Uploads</span>
-              <a href="privacy-policy.html" class="dz-privacy-mini">How Privacy Works &rarr;</a>
-            </div>
           </section>
+          ${!tool.noDropzonePrompt ? `
+            <div class="drop-outside-meta">
+              <span>100% local in your browser${acceptLabel ? ` • Supports: ${escapeHtml(acceptLabel)}${tool.multiple ? " • Multiple files" : ""}` : ""}</span>
+              <span class="drop-outside-links">
+                ${directLabel ? `<button type="button" class="drop-direct-btn" id="openStudioDirectBtn">${escapeHtml(directLabel)}</button>` : ""}
+                <a href="privacy-policy.html">Privacy</a> • <a href="terms.html">Terms</a> • <a href="guides/index.html">Guides</a>
+              </span>
+            </div>
+          ` : ""}
 
           <div class="studio-card studio-clean-panel" id="studioMount">
             <div class="studio-header">
