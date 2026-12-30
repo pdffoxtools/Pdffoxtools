@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Page Not Found — PDFFoxTools</title>
+  <meta name="robots" content="noindex, follow" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="96x96" href="/assets/icons/favicon-96.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/icons/favicon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/styles.css?v=20261230c" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="header-left">
+        <a href="/index.html" class="brand-link" aria-label="PDFFoxTools Home" title="Go to PDFFoxTools Home">
+          <span class="brand-logo-wrap">
+            <img src="/assets/icons/logo.jpg" alt="PDFFoxTools logo" width="32" height="32" />
+          </span>
+          <span class="brand-text">PDFFoxTools</span>
+        </a>
+        <a href="/all-tools.html" class="nav-all-tools" aria-label="All tools" title="All tools">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7.5" height="7.5" rx="2" fill="currentColor" fill-opacity="0.16"></rect>
+            <rect x="13.5" y="3" width="7.5" height="7.5" rx="2"></rect>
+            <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" fill="currentColor" fill-opacity="0.16"></rect>
+            <rect x="3" y="13.5" width="7.5" height="7.5" rx="2"></rect>
+          </svg>
+          <span data-i18n="allTools">All tools</span>
+        </a>
+      </div>
+      <div class="header-right">
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle dark mode" title="Toggle dark mode">
+          <svg id="themeIconMoon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <svg id="themeIconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none" aria-hidden="true">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-content">
+    <div class="static-page">
+      <div class="static-card" style="text-align:center; padding: 48px 24px;">
+        <h1 style="font-size:2.2rem; margin-bottom:10px;">404 — Page Not Found</h1>
+        <p style="max-width:520px; margin:0 auto 24px;">The page you requested could not be found. Use the buttons below to go back to PDFFoxTools or browse all 79 free browser-based tools.</p>
+        <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
+          <a href="/index.html" class="btn-primary">Go to Home</a>
+          <a href="/all-tools.html" class="footer-link-btn">Browse All Tools</a>
+          <a href="/guides/index.html" class="footer-link-btn">Guides &amp; Tips</a>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand-line">&copy; 2026 <strong>PDFFoxTools</strong> (pdffoxtools.com)</div>
+      <nav class="footer-links">
+        <a href="/all-tools.html">All tools</a>
+        <a href="/guides/index.html">Guides</a>
+        <a href="/about.html">About Us</a>
+        <a href="/faq.html">FAQ</a>
+        <a href="/help.html">Help</a>
+        <a href="/contact.html">Contact</a>
+        <a href="/privacy-policy.html">Privacy Policy</a>
+        <a href="/terms.html">Terms of Use</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const saved = localStorage.getItem("pdffox-theme") || "light";
+      document.documentElement.setAttribute("data-theme", saved);
+      const btn = document.getElementById("themeToggle");
+      const moon = document.getElementById("themeIconMoon");
+      const sun = document.getElementById("themeIconSun");
+      function sync() {
+        const dark = document.documentElement.getAttribute("data-theme") === "dark";
+        if (moon) moon.style.display = dark ? "none" : "block";
+        if (sun) sun.style.display = dark ? "block" : "none";
+      }
+      sync();
+      if (btn) {
+        btn.addEventListener("click", function () {
+          const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+          document.documentElement.setAttribute("data-theme", next);
+          localStorage.setItem("pdffox-theme", next);
+          sync();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
